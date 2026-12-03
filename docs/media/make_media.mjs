@@ -1004,7 +1004,7 @@ class Studio {
     handle('settings:set', (patch) => Object.assign(settings, patch))
 
     // Links über den Relay, Zustand „online“ – eingespielt, es läuft kein Tunnel.
-    const status = { mode: 'relay', state: 'online', text: 'Online. Deine Links funktionieren.' }
+    const status = { mode: 'relay', state: 'online', text: 'Erreichbar. Deine Links funktionieren.' }
     const links = {
       mode: 'relay',
       publicBaseUrl: '',

@@ -31,6 +31,7 @@ sequenceDiagram
     participant R as Relay<br/>foldwing.online
     participant B as Recipient's browser
     App->>QT: start cloudflared, get https://x.trycloudflare.com
+    App->>QT: wait until x.trycloudflare.com is in the DNS
     App->>QT: GET /api/health (self-test)
     App->>R: POST /_/api/register (D, secret, tunnel URL, version)
     R->>QT: GET /api/health, must answer with D
@@ -48,8 +49,15 @@ sequenceDiagram
    `cloudflared tunnel --no-autoupdate --config <own file> --url http://127.0.0.1:<port>` and
    reads the tunnel address from cloudflared's output. In this mode the app's server listens on
    `127.0.0.1` only, so nothing in your network can reach it directly.
-2. **Self-test.** The app polls `GET <tunnel>/api/health` for up to 90 seconds, because a new
-   Quick Tunnel takes a few seconds to answer.
+2. **Self-test.** A new Quick Tunnel takes a few seconds until its name is in the DNS and it
+   answers. The app first asks the name servers of `trycloudflare.com` directly, every 350 ms,
+   whether the name exists. It doesn't ask the system's resolver for it: Windows remembers a
+   "no such name" for five seconds, and a request sent too early would run into that entry
+   again and again. Once the name is known, the app polls `GET <tunnel>/api/health` once a
+   second. If those name servers can't be reached (three failed queries in a row, about three
+   seconds at most) or the name is still unknown after 20 seconds, the app goes on without the
+   signal and polls every two seconds. Both steps together take at most 90 seconds; after
+   that the app tries again later.
 3. **Registration.** The app sends `POST /_/api/register` with its device ID, a 32-byte secret
    (43 characters base64url), the tunnel address and its version. The relay checks the formats,
    then calls `GET <tunnel>/api/health` itself (8 seconds, no redirects) and accepts only an
@@ -72,9 +80,9 @@ link), the app doesn't contact the relay at all.
 
 | Answer | Meaning | What the app does |
 |---|---|---|
-| 200 | registered | status *Online* |
+| 200 | registered | status *Erreichbar* (reachable) |
 | 409 `taken` | the device ID belongs to someone else's secret | creates a new device ID and secret once and tries again; all links change |
-| 422 | the relay can't reach the tunnel yet | tries again after 15 seconds, at most 5 times |
+| 422 | the relay can't reach the tunnel yet | tries again after 3, 5, 10, 15 and 15 seconds, then like a network error |
 | 403 `blocked` | the device is blocked | shows a note with the device ID; sharing in your own network still works |
 | 429, 5xx, network error | busy or down | retries after 30 seconds, 2 minutes, then every 10 minutes |
 

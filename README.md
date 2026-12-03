@@ -238,7 +238,7 @@ share or it expires. Foldwing goes online in these cases:
 
 | When | What goes where |
 |---|---|
-| You share something in *Internet* mode | The bundled cloudflared opens a Quick Tunnel to Cloudflare. Foldwing then registers with `foldwing.online`: a random device ID, a secret (the relay keeps only its hash), the tunnel address and the app version. It repeats this every 6 hours while something is shared and signs off a minute after the last share is gone. |
+| You share something in *Internet* mode | The bundled cloudflared opens a Quick Tunnel to Cloudflare. Foldwing asks Cloudflare's name servers directly when the new tunnel address is ready, and then registers with `foldwing.online`: a random device ID, a secret (the relay keeps only its hash), the tunnel address and the app version. It repeats this every 6 hours while something is shared and signs off a minute after the last share is gone. |
 | Someone opens an internet link | The page goes from your PC through the tunnel and the relay to that person. The file itself, and images and video on the page, come from your tunnel directly; the relay only redirects. Your PC sees the recipient's IP address, as with any direct download. |
 | *Eigene Domain* is set up and something is shared | cloudflared keeps a connection to your Cloudflare account, and downloads pass through Cloudflare. |
 | Update check (on by default) | About 20 seconds after start and every 6 hours, Foldwing asks GitHub for a new release and, for the installer and the AppImage, downloads it. Turn it off under Settings → *Updates* → *Automatisch nach Updates suchen* (Check for updates automatically). |

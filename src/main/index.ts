@@ -43,6 +43,7 @@ import {
 } from './capture'
 import { ConfigStore, CONFIG_FILE, detectLanAddress, CaptureConfig, type AppConfig, type LinkMode } from './config'
 import { TunnelManager, type TunnelRunOptions, type TunnelState } from './tunnel'
+import { createTunnelDnsProbe } from './tunnel-dns'
 import {
   decideSharing,
   countActiveShares,
@@ -64,7 +65,8 @@ import {
   RELAY_RULES_PATH,
   RELAY_PRIVACY_PATH,
   RELAY_IMPRINT_PATH,
-  type RelayIdentity
+  type RelayIdentity,
+  type RelayState
 } from './relay'
 import { normalizeBaseUrl } from './links'
 import { decideUpdateMode, RELEASES_URL } from './update-mode'
@@ -88,7 +90,9 @@ import {
 
 // ---- Start-Messung (nur mit FOLDWING_TRACE_STARTUP=1) ----------------------
 // Schreibt Zeitmarken (ms seit Prozessstart) nach <userData>/startup-trace.txt –
-// damit lässt sich in der gepackten App sehen, wo beim Start die Zeit hingeht.
+// damit lässt sich in der gepackten App sehen, wo beim Start und beim Verbinden
+// die Zeit hingeht. In die Datei kommen nur feste Namen der Schritte und
+// Millisekunden, nie Tunnel-Adresse, Geräte-ID oder Geheimnisse.
 const TRACE_STARTUP = !!process.env['FOLDWING_TRACE_STARTUP']
 function trace(label: string): void {
   if (!TRACE_STARTUP) return
@@ -102,6 +106,33 @@ function trace(label: string): void {
   }
 }
 trace('main-module')
+
+// Wegmarken des Verbindens: nur beim Wechsel vermerken. cloudflared meldet jede
+// seiner Verbindungen einzeln, und der Heartbeat setzt „online“ alle 6 Stunden neu.
+let tracedTunnel = ''
+let tracedRelay = ''
+let tracedReconcile = false
+
+function traceTunnel(state: TunnelState): void {
+  if (!TRACE_STARTUP) return
+  const mark =
+    state.status === 'connected'
+      ? 'tunnel-connected'
+      : state.status === 'error'
+        ? 'tunnel-error'
+        : state.status === 'starting' && state.url
+          ? 'tunnel-url'
+          : ''
+  if (mark === tracedTunnel) return
+  tracedTunnel = mark
+  if (mark) trace(mark)
+}
+
+function traceRelay(state: RelayState): void {
+  if (!TRACE_STARTUP || state === tracedRelay) return
+  tracedRelay = state
+  trace(`relay-${state}`)
+}
 
 let store: ShareStore
 let config: ConfigStore
@@ -557,6 +588,7 @@ function linksSnapshot(): {
 
 /** Zustand des Tunnels: im Relay-Modus geht die frische Adresse an die Anmeldung. */
 function onTunnelState(state: TunnelState): void {
+  traceTunnel(state)
   if (config.get().linkMode === 'relay' && tunnel.runningMode() === 'quick') {
     if (state.status === 'connected' && state.url) relay.connect(state.url)
   }
@@ -754,9 +786,15 @@ app.whenReady().then(async () => {
     baseUrl: RELAY_BASE,
     version: app.getVersion(),
     fetch: (url, init) => fetch(url, init),
+    // Fragt die Nameserver von trycloudflare.com direkt, am Resolver des Systems vorbei.
+    dnsProbe: createTunnelDnsProbe(),
     identity: relayIdentity,
     renewIdentity,
-    onStatus: () => broadcastLinkStatus()
+    onStatus: (s) => {
+      traceRelay(s.state)
+      broadcastLinkStatus()
+    },
+    onProgress: (step) => trace(step)
   })
   tunnel = new TunnelManager(onTunnelState)
   registerIpc()
@@ -929,6 +967,7 @@ async function startSharing(): Promise<void> {
   if (!serverHandle) {
     if (relayMode) relayIdentity() // /api/health muss die Geräte-ID schon kennen
     await startEmbeddedServer(host)
+    trace('server-listening')
     broadcastServerInfo()
   }
   if (isQuitting || !serverHandle) return // Beenden kam dazwischen -> keinen Tunnel mehr starten
@@ -943,6 +982,7 @@ async function startSharing(): Promise<void> {
   }
   if (running !== want.mode) {
     if (running) await relay.disconnect()
+    trace('tunnel-start')
     tunnel.start(want)
   }
 }
@@ -973,6 +1013,10 @@ async function stopSharing(): Promise<void> {
 function reconcileSharing(): Promise<void> {
   return queueServerStep(async () => {
     if (isQuitting) return
+    if (!tracedReconcile) {
+      tracedReconcile = true
+      trace('reconcile-first')
+    }
     const now = Date.now()
     const expiries = (await store.list()).map((m) => m.expiresAt)
     const decision = decideSharing({
@@ -986,8 +1030,10 @@ function reconcileSharing(): Promise<void> {
     idleSince = decision.idleSince
     activeShareCount = countActiveShares(expiries, now)
     try {
-      if (decision.action === 'run') await startSharing()
-      else if (decision.action === 'stop') await stopSharing()
+      if (decision.action === 'run') {
+        if (!serverHandle) trace('sharing-start')
+        await startSharing()
+      } else if (decision.action === 'stop') await stopSharing()
       // 'wait': Schonfrist läuft – weiterlaufen und zum Ende hin neu entscheiden.
     } finally {
       scheduleRecheck(decision.recheckAt)

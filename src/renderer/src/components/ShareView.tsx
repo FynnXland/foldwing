@@ -42,7 +42,7 @@ function shortState(s: LinkStatus): string {
     case 'online':
       return 'erreichbar'
     case 'connecting':
-      return 'verbindet …'
+      return 'verbindet … dauert meist ein paar Sekunden'
     case 'waiting':
       return 'wartet auf dich'
     case 'resting':

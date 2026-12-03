@@ -36,12 +36,37 @@ export const QUICK_TUNNEL_URL_RE = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/
 export const HEARTBEAT_MS = 6 * 3_600_000
 /** Backoff bei 429, 5xx und Netzfehlern. Danach bleibt es beim letzten Wert. */
 export const RETRY_BACKOFF_MS = [30_000, 2 * 60_000, 10 * 60_000] as const
-/** 422: Der Relay erreicht den Tunnel (noch) nicht – kurz warten, höchstens 5-mal. */
-export const UNREACHABLE_RETRY_MS = 15_000
-export const UNREACHABLE_MAX_TRIES = 5
-/** Selbsttest vor der Anmeldung: so lange auf den eigenen Tunnel warten. */
+/**
+ * 422: Der Relay erreicht den Tunnel (noch) nicht. Erst kurz, dann länger warten;
+ * nach dem letzten Wert geht es im langsamen Takt (RETRY_BACKOFF_MS) weiter. Macht
+ * höchstens 6 Anmeldungen in 48 s – der Relay lässt 10 je 60 s zu.
+ */
+export const UNREACHABLE_RETRY_MS = [3_000, 5_000, 10_000, 15_000, 15_000] as const
+/** So viele schnelle Neuversuche gibt es nach einem 422. */
+export const UNREACHABLE_MAX_TRIES = UNREACHABLE_RETRY_MS.length
+/**
+ * Selbsttest vor der Anmeldung: so lange auf den eigenen Tunnel warten. Die Frist
+ * gilt für beides zusammen, das Warten auf den DNS-Eintrag und die Abrufe danach.
+ */
 export const SELFTEST_TIMEOUT_MS = 90_000
-export const SELFTEST_INTERVAL_MS = 2_000
+/** Takt der Abrufe, sobald der Name der Tunnel-Adresse im DNS steht. */
+export const SELFTEST_INTERVAL_MS = 1_000
+/** Takt der Abrufe ohne DNS-Signal (Abfrage gesperrt oder nicht eingebaut). */
+export const SELFTEST_FALLBACK_INTERVAL_MS = 2_000
+/** So oft wird nach dem DNS-Eintrag der frischen Tunnel-Adresse gefragt. */
+export const DNS_POLL_INTERVAL_MS = 350
+/** Eine DNS-Abfrage, die so lange nicht antwortet, zählt als gescheitert. */
+export const DNS_PROBE_TIMEOUT_MS = 800
+/**
+ * Nach so vielen gescheiterten DNS-Abfragen in Folge (höchstens rund 3 s) geht es
+ * ohne Signal weiter – in Netzen, die DNS nach außen sperren.
+ */
+export const DNS_MAX_FAILURES = 3
+/**
+ * Länger wartet der Selbsttest nie auf den DNS-Eintrag. Sagt die Abfrage dauerhaft
+ * „gibt es nicht“ (umgeleitetes DNS), bliebe die App sonst für immer draußen.
+ */
+export const DNS_WAIT_MAX_MS = 20_000
 /** Zeitlimit je Anfrage an den Relay. */
 export const REQUEST_TIMEOUT_MS = 15_000
 
@@ -220,10 +245,29 @@ export interface FetchLike {
   }>
 }
 
+/**
+ * Antwort auf die Frage, ob ein Name im DNS steht: 'known' = Eintrag da,
+ * 'unknown' = (noch) keiner, 'unavailable' = die Abfrage geht hier nicht
+ * (gesperrt, Zeitüberschreitung, Nameserver nicht zu ermitteln).
+ */
+export type DnsProbeResult = 'known' | 'unknown' | 'unavailable'
+
+/** Wegmarken beim Verbinden, nur für die Start-Messung. */
+export type RelayStep = 'dns-known' | 'dns-skipped' | 'selftest-ok'
+
 export interface RelayDeps {
   baseUrl: string
   version: string
   fetch: FetchLike
+  /**
+   * Steht der Name der Tunnel-Adresse schon im DNS? Die Abfrage darf NICHT über
+   * den Resolver des Systems laufen: Der merkt sich ein „gibt es nicht“ sekundenlang,
+   * und genau das soll das Warten hier vermeiden. Fehlt die Funktion, beginnt der
+   * Selbsttest sofort.
+   */
+  dnsProbe?: (hostname: string) => Promise<DnsProbeResult>
+  /** Wegmarken für die Start-Messung (ohne Adressen und Kennungen). */
+  onProgress?: (step: RelayStep) => void
   /** Aktuelle Identität (wird bei Bedarf angelegt). */
   identity: () => RelayIdentity
   /** Neue Identität erzeugen und speichern (nach 409). */
@@ -237,10 +281,10 @@ export interface RelayDeps {
 
 const TEXTS = {
   idle: 'Ruht, bis du etwas teilst.',
-  selftest: 'Verbinde …',
+  selftest: 'Verbindet … Das dauert meist ein paar Sekunden.',
   register: 'Anmeldung bei foldwing.online …',
-  online: 'Online. Deine Links funktionieren.',
-  offline: 'Gerade offline. Gleich kommt ein neuer Versuch.',
+  online: 'Erreichbar. Deine Links funktionieren.',
+  offline: 'Gerade nicht erreichbar. Gleich kommt ein neuer Versuch.',
   unreachable: 'Dein Rechner ist von außen noch nicht erreichbar. Ein neuer Versuch läuft.',
   blocked:
     'Dieses Gerät ist für foldwing.online gesperrt, deshalb gibt es gerade keine Internet-Links. Im eigenen Netzwerk kannst du weiter teilen.',
@@ -249,14 +293,17 @@ const TEXTS = {
 }
 
 /**
- * Hält die Anmeldung beim Relay für EINE Tunnel-Adresse aufrecht: Selbsttest,
- * Anmeldung, Neuversuche mit Backoff, Heartbeat. `connect()` mit einer neuen
- * Adresse ersetzt die alte; `disconnect()` meldet ab und räumt alle Timer.
+ * Hält die Anmeldung beim Relay für EINE Tunnel-Adresse aufrecht: Warten auf den
+ * DNS-Eintrag, Selbsttest, Anmeldung, Neuversuche mit Backoff, Heartbeat.
+ * `connect()` mit einer neuen Adresse ersetzt die alte; `disconnect()` meldet ab
+ * und räumt alle Timer.
  */
 export class RelayClient {
   private status: RelayStatus = { state: 'idle', text: TEXTS.idle }
   private tunnelUrl: string | null = null
   private timer: unknown = null
+  /** Zeitlimit der gerade laufenden DNS-Abfrage. */
+  private probeTimer: unknown = null
   /** Wechselt bei jedem connect/disconnect – alte asynchrone Läufe erkennen sich daran. */
   private generation = 0
   private registered = false
@@ -311,6 +358,10 @@ export class RelayClient {
       this.clearTimer(this.timer)
       this.timer = null
     }
+    if (this.probeTimer !== null) {
+      this.clearTimer(this.probeTimer)
+      this.probeTimer = null
+    }
   }
 
   /** Mit einer (neuen) Tunnel-Adresse anmelden. Gleiche Adresse: nichts tun. */
@@ -352,11 +403,21 @@ export class RelayClient {
     await this.post('/_/api/unregister', { id: id.deviceId, secret: id.secret }, timeoutMs)
   }
 
-  /** Eigener Tunnel muss /api/health mit unserer Geräte-ID beantworten. */
+  /**
+   * Eigener Tunnel muss /api/health mit unserer Geräte-ID beantworten. Vorher
+   * warten, bis der Name der frischen Adresse im DNS steht: Ein Abruf davor
+   * scheitert, und das System merkt sich den Fehlschlag mehrere Sekunden lang.
+   */
   private async selfTestThenRegister(gen: number): Promise<void> {
     const url = this.tunnelUrl
     if (!url) return
+    // Eine Frist für beide Phasen.
     const deadline = this.now() + SELFTEST_TIMEOUT_MS
+    const dnsKnown = await this.waitForDns(gen, url, deadline)
+    if (gen !== this.generation) return
+    this.deps.onProgress?.(dnsKnown ? 'dns-known' : 'dns-skipped')
+    // Ohne Signal bleibt es beim alten, gemächlichen Takt.
+    const interval = dnsKnown ? SELFTEST_INTERVAL_MS : SELFTEST_FALLBACK_INTERVAL_MS
     for (;;) {
       if (gen !== this.generation) return
       const ok = await this.selfTest(url)
@@ -366,10 +427,68 @@ export class RelayClient {
         this.retryLater(gen, TEXTS.unreachable)
         return
       }
-      await new Promise<void>((r) => this.schedule(r, SELFTEST_INTERVAL_MS))
+      await new Promise<void>((r) => this.schedule(r, interval))
     }
     if (gen !== this.generation) return
+    this.deps.onProgress?.('selftest-ok')
     await this.register(gen)
+  }
+
+  /**
+   * Wartet, bis der Name der Tunnel-Adresse im DNS steht. true = bekannt; false =
+   * ohne Signal weitermachen (keine Abfrage eingebaut, Abfrage geht in diesem Netz
+   * nicht, zu lange gewartet) oder abgebrochen – das prüft der Aufrufer an der
+   * Generation.
+   */
+  private async waitForDns(gen: number, url: string, deadline: number): Promise<boolean> {
+    const probe = this.deps.dnsProbe
+    if (!probe) return false
+    let host: string
+    try {
+      host = new URL(url).hostname
+    } catch {
+      return false
+    }
+    const giveUpAt = Math.min(deadline, this.now() + DNS_WAIT_MAX_MS)
+    let failures = 0
+    for (;;) {
+      const result = await this.probeDns(probe, host)
+      if (gen !== this.generation) return false
+      if (result === 'known') return true
+      failures = result === 'unavailable' ? failures + 1 : 0
+      if (failures >= DNS_MAX_FAILURES) return false
+      if (this.now() + DNS_POLL_INTERVAL_MS > giveUpAt) return false
+      await new Promise<void>((r) => this.schedule(r, DNS_POLL_INTERVAL_MS))
+    }
+  }
+
+  /** Eine DNS-Abfrage mit hartem Zeitlimit. Wirft nie; alles Unklare heißt 'unavailable'. */
+  private probeDns(probe: (hostname: string) => Promise<DnsProbeResult>, host: string): Promise<DnsProbeResult> {
+    return new Promise<DnsProbeResult>((resolve) => {
+      let done = false
+      const finish = (r: DnsProbeResult): void => {
+        if (done) return
+        done = true
+        if (this.probeTimer === limit) {
+          this.clearTimer(limit)
+          this.probeTimer = null
+        }
+        resolve(r)
+      }
+      const limit = this.setTimer(() => finish('unavailable'), DNS_PROBE_TIMEOUT_MS)
+      this.probeTimer = limit
+      let pending: Promise<DnsProbeResult>
+      try {
+        pending = probe(host)
+      } catch {
+        finish('unavailable')
+        return
+      }
+      pending.then(
+        (r) => finish(r === 'known' || r === 'unknown' ? r : 'unavailable'),
+        () => finish('unavailable')
+      )
+    })
   }
 
   private async selfTest(url: string): Promise<boolean> {
@@ -433,17 +552,13 @@ export class RelayClient {
         this.set({ state: 'blocked', text: TEXTS.blocked })
         return
       case 'unreachable':
-        this.unreachableTries++
-        if (this.unreachableTries < UNREACHABLE_MAX_TRIES) {
-          this.set({
-            state: 'connecting',
-            text: TEXTS.unreachable,
-            retryAt: this.now() + UNREACHABLE_RETRY_MS
-          })
-          this.schedule(() => void this.register(gen), UNREACHABLE_RETRY_MS)
+        if (this.unreachableTries < UNREACHABLE_RETRY_MS.length) {
+          const wait = UNREACHABLE_RETRY_MS[this.unreachableTries++]
+          this.set({ state: 'connecting', text: TEXTS.unreachable, retryAt: this.now() + wait })
+          this.schedule(() => void this.register(gen), wait)
           return
         }
-        // Nach fünf Versuchen auf den langsamen Takt wechseln, von vorn zählen.
+        // Die Staffel ist durch: auf den langsamen Takt wechseln, von vorn zählen.
         this.unreachableTries = 0
         this.retryLater(gen, TEXTS.unreachable)
         return

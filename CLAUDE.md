@@ -140,6 +140,8 @@ src/main/             Electron-Hauptprozess (Node-Umgebung)
   zip.ts              ZIP-Verzeichnis lesen (nur Central Directory, RAM-schonend)
   zip-write.ts        ZIP-Sammel-Download schreiben (streamend, „stored“, ZIP64, Größe vorab)
   tunnel.ts           cloudflared-Kindprozess (Quick Tunnel oder Token), Binär-Erkennung
+  tunnel-dns.ts       DNS-Startsignal: fragt die Nameserver von trycloudflare.com direkt, ob die
+                      frische Tunnel-Adresse schon bekannt ist (rein, getestet)
   scanner.ts          Virenscan der Uploads (Windows Defender bzw. ClamAV), lokal, fail-open
   config.ts           Persistente Config (userData), Defaults, Migrationen, LAN-Adresse
   platform.ts         Plattform-Weichen Windows/Linux

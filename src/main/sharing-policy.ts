@@ -173,6 +173,7 @@ export interface LinkStatusInput {
 }
 
 const RESTING = 'Ruht, bis du etwas teilst.'
+const CONNECTING = 'Verbindet … Das dauert meist ein paar Sekunden.'
 
 /** Ein Zustand für alle drei Betriebsarten – rein, damit testbar. */
 export function describeLinkStatus(i: LinkStatusInput): LinkStatus {
@@ -199,9 +200,9 @@ export function describeLinkStatus(i: LinkStatusInput): LinkStatus {
   if (i.tunnel.status === 'error') {
     return out('offline', 'Die Verbindung zu Cloudflare ist weg. Ein neuer Versuch läuft.')
   }
-  if (i.tunnel.status !== 'connected') return out('connecting', 'Verbinde …')
+  if (i.tunnel.status !== 'connected') return out('connecting', CONNECTING)
 
-  if (i.mode === 'domain') return out('online', 'Online über deine Domain.')
+  if (i.mode === 'domain') return out('online', 'Über deine Domain erreichbar.')
 
   switch (i.relay.state) {
     case 'online':
@@ -213,7 +214,7 @@ export function describeLinkStatus(i: LinkStatusInput): LinkStatus {
     case 'offline':
       return out('offline', i.relay.text)
     default:
-      return out('connecting', i.relay.text || 'Verbinde …')
+      return out('connecting', i.relay.text || CONNECTING)
   }
 }
 
@@ -228,7 +229,7 @@ export interface TrayInput {
 
 /**
  * Tooltip des Infobereich-Symbols – kurz und nur, was stimmt: den Hotkey nur,
- * wenn er wirklich belegt ist, „online" nur, wenn die Links erreichbar sind.
+ * wenn er wirklich belegt ist, „erreichbar" nur, wenn die Links es auch sind.
  */
 export function trayTooltip(t: TrayInput): string {
   let text = APP_NAME
@@ -236,11 +237,11 @@ export function trayTooltip(t: TrayInput): string {
   if (key) text += ` · Screenshot mit ${key}`
   if (t.activeShares > 0) {
     const links = t.activeShares === 1 ? '1 Link' : `${t.activeShares} Links`
-    if (t.link === 'online') text += ` · ${links} online`
-    else if (t.link === 'connecting') text += ` · ${links}, verbinde …`
+    if (t.link === 'online') text += ` · ${links} erreichbar`
+    else if (t.link === 'connecting') text += ` · ${links}, verbindet …`
     else if (t.link === 'waiting') text += ` · ${links}, wartet auf dich`
     else if (t.link === 'blocked') text += ` · ${links} gesperrt`
-    else text += ` · ${links} offline`
+    else text += ` · ${links} nicht erreichbar`
   }
   return text
 }

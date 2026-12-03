@@ -209,16 +209,37 @@ preview cache.
 
 `describeLinkStatus()` turns mode, server, tunnel and relay state into one status for the
 header, the banner, the settings and the tray tooltip (`trayTooltip()`): *Ruht* (resting),
-waiting for the relay note, connecting, online, offline, blocked or error.
+waiting for the relay note, connecting, online, offline, blocked or error. Those are the
+internal names; the texts say *Verbindet …*, *erreichbar* and *nicht erreichbar*.
 
 ## Relay client (`relay.ts`)
 
 `RelayClient` keeps the registration for one tunnel address alive: self-test against
-`<tunnel>/api/health` (up to 90 seconds), `POST /_/api/register`, retries and a heartbeat every
-6 hours; `disconnect()` sends `POST /_/api/unregister` and clears every timer. Its reactions to
+`<tunnel>/api/health`, `POST /_/api/register`, retries and a heartbeat every 6 hours;
+`disconnect()` sends `POST /_/api/unregister` and clears every timer. Its reactions to
 409, 422, 403, 429 and 5xx are listed in [relay.md](relay.md#how-the-app-reacts-to-answers).
-Everything Electron provides (timers, `safeStorage`, fetch) comes in by injection, so
-`tests/relay.test.ts` runs without the app.
+Everything Electron provides (timers, `safeStorage`, fetch, the DNS query) comes in by
+injection, so `tests/relay.test.ts` runs without the app.
+
+The self-test has two phases under one deadline of 90 seconds (`SELFTEST_TIMEOUT_MS`):
+
+1. **Wait for the DNS record.** `dnsProbe` is asked every 350 ms whether the tunnel's name is
+   known. It answers `known`, `unknown` or `unavailable`. Three `unavailable` in a row (a query
+   counts as failed after 800 ms) or 20 seconds without `known` end this phase without a signal.
+2. **Fetch.** `GET <tunnel>/api/health` until it answers with the app's device ID: once a
+   second after `known`, every two seconds without a signal (the earlier behaviour).
+
+The probe comes from `tunnel-dns.ts`. It looks up the name servers of `trycloudflare.com` once
+through the system's DNS servers, remembers their addresses and sends the question for the
+tunnel's name straight to them. The tunnel's name must not go to the system's resolver before
+it exists: the failed lookup is cached for several seconds (five on Windows), and every fetch
+in that time fails without a new query. `connect()` with another address and `disconnect()`
+end the waiting at once.
+
+With `FOLDWING_TRACE_STARTUP=1`, `index.ts` writes time marks for these steps to
+`<userData>/startup-trace.txt` (`reconcile-first`, `sharing-start`, `server-listening`,
+`tunnel-start`, `tunnel-url`, `tunnel-connected`, `dns-known` or `dns-skipped`, `selftest-ok`,
+`relay-online`): step names and milliseconds since process start, never addresses or IDs.
 
 The relay base is the constant `DEFAULT_RELAY_URL` (`https://foldwing.online`); only for tests
 and development, `FOLDWING_RELAY_URL` overrides it. The device ID and the secret are created
@@ -351,11 +372,11 @@ files (`migrateConfig()`: a former team member becomes `relay`, token plus domai
 `npm test` (`scripts/test.mjs`) bundles every `tests/*.test.ts` and `*.test.mjs` with esbuild
 and runs them with `node --test`, about 300 tests. Electron isn't available there, so logic
 worth testing lives in electron-free modules (`sharing-policy.ts`, `links.ts`, `relay.ts`,
-`update-mode.ts`, `config.ts`, `tunnel.ts`, `capture-idle.ts`, `capture-geometry.ts`,
-`zip-write.ts`, `preview.ts`, `store.ts`, `server.ts`). `tests/relay-worker.test.ts` runs the
-relay worker against a fake store and stubbed tunnels, and its SQL against `node:sqlite` with
-`schema.sql`; the relay client tests replace
-`fetch` and the timers; the scanner tests use a Node process with a chosen exit code; server
+`tunnel-dns.ts`, `update-mode.ts`, `config.ts`, `tunnel.ts`, `capture-idle.ts`,
+`capture-geometry.ts`, `zip-write.ts`, `preview.ts`, `store.ts`, `server.ts`).
+`tests/relay-worker.test.ts` runs the relay worker against a fake store and stubbed tunnels,
+and its SQL against `node:sqlite` with `schema.sql`; the relay client tests replace `fetch`,
+the timers and the DNS query; the scanner tests use a Node process with a chosen exit code; server
 and store tests work on temporary folders. `tests/repo-guards.test.mjs` and
 `tests/repo-readme.test.mjs` guard the public repository: no keys or home paths, license and
 notices complete, a CHANGELOG entry for the version, README parity and working links.

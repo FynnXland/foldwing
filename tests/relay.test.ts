@@ -6,6 +6,13 @@ import {
   HEARTBEAT_MS,
   UNREACHABLE_RETRY_MS,
   UNREACHABLE_MAX_TRIES,
+  SELFTEST_TIMEOUT_MS,
+  SELFTEST_INTERVAL_MS,
+  SELFTEST_FALLBACK_INTERVAL_MS,
+  DNS_POLL_INTERVAL_MS,
+  DNS_PROBE_TIMEOUT_MS,
+  DNS_MAX_FAILURES,
+  DNS_WAIT_MAX_MS,
   SECRET_RE,
   DEVICE_ID_RE,
   randomBase62,
@@ -19,8 +26,10 @@ import {
   decodeSecret,
   interpretRegisterResponse,
   retryDelay,
+  type DnsProbeResult,
   type RelayIdentity,
   type RelayStatus,
+  type RelayStep,
   type SecretCipher
 } from '../src/main/relay'
 
@@ -144,12 +153,15 @@ test('retryDelay: 30 s, 2 min, 10 min, danach bleibt es bei 10 min', () => {
 // ---- Der Client mit gemocktem fetch und eigener Uhr ------------------------------------
 
 const TUNNEL = 'https://alpha-beta-gamma.trycloudflare.com'
+const TUNNEL_HOST = 'alpha-beta-gamma.trycloudflare.com'
 const BASE = 'http://relay.test'
 
 interface Call {
   url: string
   method: string
   body: Record<string, unknown> | null
+  /** Zeit seit dem Start der Uhr, in ms. */
+  at: number
 }
 
 /** Uhr und Timer zum Vorspulen. */
@@ -196,6 +208,12 @@ async function settle(): Promise<void> {
 interface Scenario {
   health?: (call: number, deviceId: string) => { status: number; body: unknown } | 'network'
   register?: (call: number, body: Record<string, unknown>) => { status: number; body: unknown } | 'network'
+  /**
+   * Antwort der DNS-Abfrage je Aufruf. 'hang' antwortet nie, 'reject' und 'throw'
+   * scheitern. Ohne Angabe ist der Name sofort bekannt; `false` baut gar keine
+   * Abfrage ein (wie vor dem DNS-Startsignal).
+   */
+  dns?: ((call: number, hostname: string) => DnsProbeResult | 'hang' | 'reject' | 'throw') | false
 }
 
 function setup(sc: Scenario = {}): {
@@ -203,14 +221,37 @@ function setup(sc: Scenario = {}): {
   clock: ReturnType<typeof fakeClock>
   calls: Call[]
   states: RelayStatus[]
+  /** Zustandswechsel mit Zeitpunkt (ms seit Start der Uhr). */
+  stamps: { state: string; at: number }[]
+  /** Zeitpunkte und Namen der DNS-Abfragen. */
+  dnsCalls: { hostname: string; at: number }[]
+  steps: RelayStep[]
   identity: { current: RelayIdentity; renewed: number }
+  /** Stand der Uhr beim Aufbau. */
+  t0: number
 } {
   const clock = fakeClock()
+  const t0 = clock.now()
   const calls: Call[] = []
   const states: RelayStatus[] = []
+  const stamps: { state: string; at: number }[] = []
+  const dnsCalls: { hostname: string; at: number }[] = []
+  const steps: RelayStep[] = []
   const identity = { current: { deviceId: 'Ab3dEf7h', secret: 'S'.repeat(43) }, renewed: 0 }
   let healthCalls = 0
   let registerCalls = 0
+  const dnsScenario = sc.dns
+  const dnsProbe =
+    dnsScenario === false
+      ? undefined
+      : (hostname: string): Promise<DnsProbeResult> => {
+          const r = dnsScenario ? dnsScenario(dnsCalls.length, hostname) : 'known'
+          dnsCalls.push({ hostname, at: clock.now() - t0 })
+          if (r === 'throw') throw new Error('kein DNS')
+          if (r === 'reject') return Promise.reject(new Error('kein DNS'))
+          if (r === 'hang') return new Promise<DnsProbeResult>(() => {})
+          return Promise.resolve(r)
+        }
   const client = new RelayClient({
     baseUrl: BASE,
     version: '1.4.0',
@@ -220,13 +261,18 @@ function setup(sc: Scenario = {}): {
       identity.current = { deviceId: `Neu${identity.renewed}xxxx`.slice(0, 8), secret: 'T'.repeat(43) }
       return identity.current
     },
-    onStatus: (s) => states.push(s),
+    onStatus: (s) => {
+      states.push(s)
+      stamps.push({ state: s.state, at: clock.now() - t0 })
+    },
+    onProgress: (step) => steps.push(step),
+    dnsProbe,
     setTimer: clock.setTimer,
     clearTimer: clock.clearTimer,
     now: clock.now,
     fetch: async (url, init) => {
       const body = init.body ? (JSON.parse(init.body) as Record<string, unknown>) : null
-      calls.push({ url, method: init.method, body })
+      calls.push({ url, method: init.method, body, at: clock.now() - t0 })
       let r: { status: number; body: unknown } | 'network'
       if (url === `${TUNNEL}/api/health`) {
         r = sc.health
@@ -244,10 +290,11 @@ function setup(sc: Scenario = {}): {
       return { status: res.status, json: async () => res.body }
     }
   })
-  return { client, clock, calls, states, identity }
+  return { client, clock, calls, states, stamps, dnsCalls, steps, identity, t0 }
 }
 
 const registers = (calls: Call[]): Call[] => calls.filter((c) => c.url.endsWith('/_/api/register'))
+const healths = (calls: Call[]): Call[] => calls.filter((c) => c.url.endsWith('/api/health'))
 
 test('RelayClient: Selbsttest, Anmeldung mit id/secret/url/version, dann online', async () => {
   const { client, calls, states } = setup()
@@ -330,21 +377,288 @@ test('RelayClient: 403 -> gesperrt, kein Neuversuch', async () => {
   assert.equal(registers(calls).length, 1)
 })
 
-test('RelayClient: 422 -> alle 15 s neu, höchstens 5-mal, dann langsamer Takt', async () => {
-  const { client, clock, calls } = setup({ register: () => ({ status: 422, body: null }) })
+test('RelayClient: 422 -> neu nach 3, 5, 10, 15 und 15 s, dann langsamer Takt', async () => {
+  assert.deepEqual([...UNREACHABLE_RETRY_MS], [3_000, 5_000, 10_000, 15_000, 15_000])
+  assert.equal(UNREACHABLE_MAX_TRIES, 5)
+  const { client, clock, calls, states } = setup({ register: () => ({ status: 422, body: null }) })
   client.connect(TUNNEL)
   await settle()
   assert.equal(registers(calls).length, 1)
-  for (let i = 2; i <= UNREACHABLE_MAX_TRIES; i++) {
-    await clock.advance(UNREACHABLE_RETRY_MS)
-    assert.equal(registers(calls).length, i, `Versuch ${i}`)
-    assert.equal(client.getStatus().state, i < UNREACHABLE_MAX_TRIES ? 'connecting' : 'offline')
+  let n = 1
+  for (const wait of UNREACHABLE_RETRY_MS) {
+    assert.equal(client.getStatus().state, 'connecting')
+    assert.equal(client.getStatus().retryAt, clock.now() + wait, 'die Oberfläche kennt den nächsten Versuch')
+    await clock.advance(wait - 1)
+    assert.equal(registers(calls).length, n, `noch nicht nach ${wait - 1} ms`)
+    await clock.advance(1)
+    assert.equal(registers(calls).length, ++n, `Versuch ${n} nach ${wait} ms`)
   }
-  // Nach dem fünften: kein 15-s-Takt mehr, sondern Backoff (30 s).
-  await clock.advance(UNREACHABLE_RETRY_MS)
-  assert.equal(registers(calls).length, UNREACHABLE_MAX_TRIES)
-  await clock.advance(30_000 - UNREACHABLE_RETRY_MS)
-  assert.equal(registers(calls).length, UNREACHABLE_MAX_TRIES + 1)
+  assert.deepEqual(
+    registers(calls).map((c) => c.at),
+    [0, 3_000, 8_000, 18_000, 33_000, 48_000]
+  )
+  // Die Staffel ist durch: jetzt Backoff (30 s) statt weiterer schneller Versuche.
+  assert.equal(client.getStatus().state, 'offline')
+  assert.match(states[states.length - 1].text, /noch nicht erreichbar/)
+  await clock.advance(30_000 - 1)
+  assert.equal(registers(calls).length, 6)
+  await clock.advance(1)
+  assert.equal(registers(calls).length, 7)
+})
+
+test('RelayClient: dauerhaftes 422 bleibt unter dem Limit des Relays (10 Anmeldungen je 60 s)', async () => {
+  const { client, clock, calls } = setup({ register: () => ({ status: 422, body: null }) })
+  client.connect(TUNNEL)
+  await clock.advance(3_600_000)
+  const at = registers(calls).map((c) => c.at)
+  assert.ok(at.length > 12, 'über eine Stunde kommen etliche Versuche zusammen')
+  let worst = 0
+  for (const start of at) worst = Math.max(worst, at.filter((t) => t >= start && t < start + 60_000).length)
+  assert.equal(worst, 6, 'höchstens 6 Anmeldungen in jedem 60-s-Fenster')
+})
+
+test('RelayClient: 422, dann 200 -> nach 3 s online statt nach 15 s', async () => {
+  const { client, clock, stamps } = setup({
+    register: (n) => (n === 0 ? { status: 422, body: null } : { status: 200, body: { ok: true } })
+  })
+  client.connect(TUNNEL)
+  await clock.advance(3_000)
+  assert.equal(client.getStatus().state, 'online')
+  assert.equal(stamps[stamps.length - 1].at, 3_000)
+})
+
+// ---- DNS-Startsignal vor dem Selbsttest ------------------------------------------------
+
+const healthOk = (dev: string): { status: number; body: unknown } => ({
+  status: 200,
+  body: { ok: true, app: 'Foldwing', device: dev }
+})
+
+test('RelayClient: fragt erst das DNS, der Abruf beginnt, sobald der Name bekannt ist', async () => {
+  const { client, clock, calls, dnsCalls, steps, stamps } = setup({ dns: (n) => (n < 4 ? 'unknown' : 'known') })
+  client.connect(TUNNEL)
+  await clock.advance(4 * DNS_POLL_INTERVAL_MS - 1)
+  assert.equal(dnsCalls.length, 4)
+  assert.equal(calls.length, 0, 'vor dem DNS-Eintrag kein Abruf über den Resolver des Systems')
+  assert.equal(client.getStatus().state, 'connecting')
+  assert.match(client.getStatus().text, /^Verbindet …/)
+  await clock.advance(1)
+  assert.deepEqual(
+    dnsCalls.map((c) => c.at),
+    [0, 1, 2, 3, 4].map((k) => k * DNS_POLL_INTERVAL_MS)
+  )
+  assert.ok(dnsCalls.every((c) => c.hostname === TUNNEL_HOST), 'gefragt wird nur nach dem eigenen Tunnel')
+  assert.deepEqual(
+    calls.map((c) => [c.url, c.at]),
+    [
+      [`${TUNNEL}/api/health`, 4 * DNS_POLL_INTERVAL_MS],
+      [`${BASE}/_/api/register`, 4 * DNS_POLL_INTERVAL_MS]
+    ]
+  )
+  assert.deepEqual(steps, ['dns-known', 'selftest-ok'])
+  assert.equal(client.getStatus().state, 'online')
+  assert.equal(stamps[stamps.length - 1].at, 4 * DNS_POLL_INTERVAL_MS)
+  assert.ok(DNS_POLL_INTERVAL_MS >= 300 && DNS_POLL_INTERVAL_MS <= 400)
+})
+
+test('RelayClient: nach dem DNS-Eintrag läuft der Selbsttest im 1-s-Takt', async () => {
+  assert.equal(SELFTEST_INTERVAL_MS, 1_000)
+  // Der erste Abruf nach dem Eintrag kann noch ein 530 von Cloudflare sein.
+  const { client, clock, calls } = setup({ health: (n, dev) => (n < 2 ? { status: 530, body: null } : healthOk(dev)) })
+  client.connect(TUNNEL)
+  await clock.advance(5_000)
+  assert.deepEqual(
+    healths(calls).map((c) => c.at),
+    [0, 1_000, 2_000]
+  )
+  assert.equal(client.getStatus().state, 'online')
+})
+
+test('RelayClient: DNS-Abfrage geht nicht -> nach drei Fehlern weiter wie bisher (2-s-Takt)', async () => {
+  assert.equal(DNS_MAX_FAILURES, 3)
+  assert.equal(SELFTEST_FALLBACK_INTERVAL_MS, 2_000)
+  for (const kind of ['unavailable', 'reject', 'throw'] as const) {
+    const { client, clock, calls, dnsCalls, steps } = setup({
+      dns: () => kind,
+      health: (n, dev) => (n < 2 ? 'network' : healthOk(dev))
+    })
+    client.connect(TUNNEL)
+    await clock.advance(2 * DNS_POLL_INTERVAL_MS - 1)
+    assert.equal(calls.length, 0, kind)
+    await clock.advance(30_000)
+    assert.equal(dnsCalls.length, 3, `${kind}: danach keine DNS-Abfrage mehr`)
+    const start = 2 * DNS_POLL_INTERVAL_MS
+    assert.deepEqual(
+      healths(calls).map((c) => c.at),
+      [start, start + 2_000, start + 4_000],
+      kind
+    )
+    assert.deepEqual(steps, ['dns-skipped', 'selftest-ok'], kind)
+    assert.equal(client.getStatus().state, 'online', kind)
+  }
+})
+
+test('RelayClient: DNS-Abfrage antwortet nie -> Rückfall nach rund 3 s', async () => {
+  const { client, clock, calls, dnsCalls } = setup({ dns: () => 'hang' })
+  const fallbackAt = DNS_MAX_FAILURES * DNS_PROBE_TIMEOUT_MS + (DNS_MAX_FAILURES - 1) * DNS_POLL_INTERVAL_MS
+  assert.ok(fallbackAt <= 3_500, `Rückfall erst nach ${fallbackAt} ms`)
+  client.connect(TUNNEL)
+  await clock.advance(fallbackAt - 1)
+  assert.equal(calls.length, 0)
+  await clock.advance(1)
+  assert.equal(dnsCalls.length, 3)
+  assert.deepEqual(
+    calls.map((c) => c.at),
+    [fallbackAt, fallbackAt],
+    'Selbsttest und Anmeldung'
+  )
+  assert.equal(client.getStatus().state, 'online')
+  assert.equal(clock.pending(), 1, 'nur noch der Heartbeat, kein vergessenes Zeitlimit')
+})
+
+test('RelayClient: einzelne DNS-Fehler zwischen Antworten lösen keinen Rückfall aus', async () => {
+  const answers = ['unavailable', 'unavailable', 'unknown', 'reject', 'unavailable', 'unknown', 'known'] as const
+  const { client, clock, dnsCalls, steps } = setup({ dns: (n) => answers[n] })
+  client.connect(TUNNEL)
+  await clock.advance(10_000)
+  assert.equal(dnsCalls.length, answers.length)
+  assert.deepEqual(steps, ['dns-known', 'selftest-ok'])
+  assert.equal(client.getStatus().state, 'online')
+})
+
+test('RelayClient: sagt das DNS dauerhaft „gibt es nicht“, beginnt der Abruf trotzdem nach 20 s', async () => {
+  assert.equal(DNS_WAIT_MAX_MS, 20_000)
+  const { client, clock, calls, dnsCalls, steps } = setup({ dns: () => 'unknown' })
+  client.connect(TUNNEL)
+  await clock.advance(DNS_WAIT_MAX_MS - DNS_POLL_INTERVAL_MS - 1)
+  assert.equal(calls.length, 0)
+  await clock.advance(DNS_POLL_INTERVAL_MS + 1)
+  assert.equal(healths(calls).length, 1)
+  assert.ok(healths(calls)[0].at <= DNS_WAIT_MAX_MS)
+  const asked = dnsCalls.length
+  await clock.advance(60_000)
+  assert.equal(dnsCalls.length, asked, 'danach fragt niemand mehr das DNS')
+  assert.deepEqual(steps, ['dns-skipped', 'selftest-ok'])
+  assert.equal(client.getStatus().state, 'online')
+})
+
+test('RelayClient: ohne eingebaute DNS-Abfrage beginnt der Selbsttest sofort', async () => {
+  const { client, clock, calls, dnsCalls, steps } = setup({
+    dns: false,
+    health: (n, dev) => (n === 0 ? 'network' : healthOk(dev))
+  })
+  client.connect(TUNNEL)
+  await clock.advance(5_000)
+  assert.equal(dnsCalls.length, 0)
+  assert.deepEqual(
+    healths(calls).map((c) => c.at),
+    [0, SELFTEST_FALLBACK_INTERVAL_MS]
+  )
+  assert.deepEqual(steps, ['dns-skipped', 'selftest-ok'])
+  assert.equal(client.getStatus().state, 'online')
+})
+
+test('RelayClient: Abbruch beim Warten auf das DNS beendet alles sofort', async () => {
+  // Zwischen zwei Abfragen.
+  const waiting = setup({ dns: () => 'unknown' })
+  waiting.client.connect(TUNNEL)
+  await waiting.clock.advance(1_000)
+  const asked = waiting.dnsCalls.length
+  assert.ok(asked >= 3)
+  await waiting.client.disconnect()
+  assert.equal(waiting.clock.pending(), 0, 'kein Timer bleibt stehen')
+  assert.equal(waiting.client.getStatus().state, 'idle')
+  await waiting.clock.advance(120_000)
+  assert.equal(waiting.dnsCalls.length, asked)
+  assert.equal(waiting.calls.length, 0, 'weder Selbsttest noch An- oder Abmeldung')
+  assert.deepEqual(waiting.steps, [])
+
+  // Mitten in einer Abfrage, die nie antwortet.
+  const hanging = setup({ dns: () => 'hang' })
+  hanging.client.connect(TUNNEL)
+  await hanging.clock.advance(100)
+  assert.equal(hanging.clock.pending(), 1, 'das Zeitlimit der laufenden Abfrage')
+  await hanging.client.disconnect()
+  assert.equal(hanging.clock.pending(), 0)
+  await hanging.clock.advance(120_000)
+  assert.equal(hanging.dnsCalls.length, 1)
+  assert.equal(hanging.calls.length, 0)
+})
+
+test('RelayClient: eine Antwort des DNS nach dem Abbruch startet nichts mehr', async () => {
+  let answer: ((r: DnsProbeResult) => void) | null = null
+  const clock = fakeClock()
+  const calls: string[] = []
+  const client = new RelayClient({
+    baseUrl: BASE,
+    version: '1.4.0',
+    identity: () => ({ deviceId: 'Ab3dEf7h', secret: 'S'.repeat(43) }),
+    renewIdentity: () => ({ deviceId: 'Neu1xxxx', secret: 'T'.repeat(43) }),
+    onStatus: () => {},
+    setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer,
+    now: clock.now,
+    dnsProbe: () => new Promise<DnsProbeResult>((r) => (answer = r)),
+    fetch: async (url) => {
+      calls.push(url)
+      return { status: 200, json: async () => ({ ok: true, app: 'Foldwing', device: 'Ab3dEf7h' }) }
+    }
+  })
+  client.connect(TUNNEL)
+  await settle()
+  await client.disconnect()
+  answer!('known')
+  await clock.advance(120_000)
+  assert.deepEqual(calls, [])
+  assert.equal(client.getStatus().state, 'idle')
+  assert.equal(clock.pending(), 0)
+})
+
+test('RelayClient: neue Tunnel-Adresse während des Wartens -> gefragt wird nur noch nach der neuen', async () => {
+  const other = 'https://delta-epsilon.trycloudflare.com'
+  const { client, clock, dnsCalls, calls } = setup({ dns: () => 'unknown' })
+  client.connect(TUNNEL)
+  await clock.advance(1_000)
+  const before = dnsCalls.length
+  client.connect(other)
+  await clock.advance(1_000)
+  assert.ok(dnsCalls.length > before)
+  assert.ok(dnsCalls.slice(before).every((c) => c.hostname === 'delta-epsilon.trycloudflare.com'))
+  assert.equal(calls.length, 0)
+})
+
+test('RelayClient: die 90-s-Frist gilt über DNS-Warten und Selbsttest zusammen', async () => {
+  assert.equal(SELFTEST_TIMEOUT_MS, 90_000)
+  // Der Name wird nach 10 s bekannt, der Tunnel antwortet aber nie.
+  const late = setup({ dns: (n) => (n * DNS_POLL_INTERVAL_MS < 10_000 ? 'unknown' : 'known'), health: () => 'network' })
+  late.client.connect(TUNNEL)
+  await late.clock.advance(SELFTEST_TIMEOUT_MS - 1)
+  assert.equal(late.client.getStatus().state, 'connecting')
+  assert.equal(registers(late.calls).length, 0)
+  await late.clock.advance(SELFTEST_INTERVAL_MS)
+  const offline = late.stamps[late.stamps.length - 1]
+  assert.equal(offline.state, 'offline')
+  assert.ok(
+    offline.at >= SELFTEST_TIMEOUT_MS && offline.at < SELFTEST_TIMEOUT_MS + SELFTEST_INTERVAL_MS,
+    `offline nach ${offline.at} ms, nicht erst 90 s nach dem DNS-Eintrag`
+  )
+  assert.equal(late.client.getStatus().retryAt, late.t0 + offline.at + 30_000, 'danach Backoff wie bisher')
+  assert.match(late.client.getStatus().text, /noch nicht erreichbar/)
+
+  // Der Name wird nie bekannt: DNS-Warten und Rückfall teilen sich dieselben 90 s.
+  const never = setup({ dns: () => 'unknown', health: () => 'network' })
+  never.client.connect(TUNNEL)
+  await never.clock.advance(SELFTEST_TIMEOUT_MS - 1)
+  assert.equal(never.client.getStatus().state, 'connecting')
+  await never.clock.advance(SELFTEST_FALLBACK_INTERVAL_MS)
+  const off2 = never.stamps[never.stamps.length - 1]
+  assert.equal(off2.state, 'offline')
+  assert.ok(off2.at >= SELFTEST_TIMEOUT_MS && off2.at < SELFTEST_TIMEOUT_MS + SELFTEST_FALLBACK_INTERVAL_MS, `offline nach ${off2.at} ms`)
+
+  // Nach dem Backoff (30 s) beginnt ein neuer Durchlauf wieder beim DNS.
+  const asked = never.dnsCalls.length
+  await never.clock.advance(30_000)
+  assert.ok(never.dnsCalls.length > asked)
 })
 
 test('RelayClient: 5xx, 429 und Netzfehler -> Backoff 30 s, 2 min, 10 min', async () => {

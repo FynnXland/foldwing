@@ -231,16 +231,19 @@ test('trayTooltip: Hotkey nicht belegt -> nicht erwähnt', () => {
   assert.equal(trayTooltip(tray({ hotkeyActive: false })), APP_NAME)
 })
 
-test('trayTooltip: „online" nur, wenn die Links auch erreichbar sind', () => {
+test('trayTooltip: „erreichbar" nur, wenn die Links es auch sind', () => {
   const p = `${APP_NAME} · Screenshot mit Druck · `
-  assert.equal(trayTooltip(tray({ activeShares: 3, link: 'online' })), p + '3 Links online')
-  assert.equal(trayTooltip(tray({ activeShares: 3, link: 'connecting' })), p + '3 Links, verbinde …')
+  assert.equal(trayTooltip(tray({ activeShares: 3, link: 'online' })), p + '3 Links erreichbar')
+  assert.equal(trayTooltip(tray({ activeShares: 3, link: 'connecting' })), p + '3 Links, verbindet …')
   assert.equal(trayTooltip(tray({ activeShares: 3, link: 'waiting' })), p + '3 Links, wartet auf dich')
-  assert.equal(trayTooltip(tray({ activeShares: 3, link: 'offline' })), p + '3 Links offline')
-  assert.equal(trayTooltip(tray({ activeShares: 3, link: 'error' })), p + '3 Links offline')
+  assert.equal(trayTooltip(tray({ activeShares: 3, link: 'offline' })), p + '3 Links nicht erreichbar')
+  assert.equal(trayTooltip(tray({ activeShares: 3, link: 'error' })), p + '3 Links nicht erreichbar')
   assert.equal(trayTooltip(tray({ activeShares: 2, link: 'blocked' })), p + '2 Links gesperrt')
-  assert.equal(trayTooltip(tray({ activeShares: 1, link: 'resting' })), p + '1 Link offline')
-  assert.equal(trayTooltip(tray({ activeShares: 1, link: 'online' })), p + '1 Link online')
+  assert.equal(trayTooltip(tray({ activeShares: 1, link: 'resting' })), p + '1 Link nicht erreichbar')
+  assert.equal(trayTooltip(tray({ activeShares: 1, link: 'online' })), p + '1 Link erreichbar')
+  // Windows schneidet Tooltips nach 127 Zeichen ab.
+  const longest = trayTooltip(tray({ hotkey: 'Control+Shift+Alt+PrintScreen', activeShares: 100, link: 'offline' }))
+  assert.ok(longest.length <= 127, `${longest.length} Zeichen`)
 })
 
 // ---- Zustand der Links ------------------------------------------------------------
@@ -250,7 +253,7 @@ function linkInput(over: Partial<LinkStatusInput> = {}): LinkStatusInput {
     mode: 'relay',
     running: true,
     tunnel: { status: 'connected', detail: '', cloudflaredFound: true },
-    relay: { state: 'online', text: 'Online. Deine Links funktionieren.' },
+    relay: { state: 'online', text: 'Erreichbar. Deine Links funktionieren.' },
     domainReady: false,
     lanAddress: '192.168.0.20',
     relayAccepted: true,
@@ -287,6 +290,11 @@ test('describeLinkStatus: Relay folgt Tunnel und Anmeldung', () => {
     assert.deepEqual([s.state, s.text], [state, 'X'])
   }
   assert.equal(describeLinkStatus(linkInput({ relay: { state: 'connecting', text: 'Y' } })).state, 'connecting')
+  // Beim Verbinden: überall dieselbe Schreibweise und ein ehrlicher Hinweis zur Dauer.
+  const connecting = 'Verbindet … Das dauert meist ein paar Sekunden.'
+  assert.equal(describeLinkStatus(linkInput({ tunnel: t('starting') })).text, connecting)
+  assert.equal(describeLinkStatus(linkInput({ relay: { state: 'connecting', text: '' } })).text, connecting)
+  assert.equal(describeLinkStatus(linkInput({ relay: { state: 'idle', text: '' } })).text, connecting)
   const missing = describeLinkStatus(
     linkInput({ tunnel: { status: 'error', detail: '', cloudflaredFound: false } })
   )
@@ -301,6 +309,8 @@ test('describeLinkStatus: eigenes Netz und eigene Domain', () => {
   assert.equal(incomplete.state, 'error')
   assert.match(incomplete.text, /Tunnel-Token/)
   assert.equal(describeLinkStatus(linkInput({ mode: 'domain', domainReady: true })).state, 'online')
+  assert.equal(describeLinkStatus(linkInput({ mode: 'domain', domainReady: true })).text, 'Über deine Domain erreichbar.')
+  assert.equal(describeLinkStatus(linkInput({ mode: 'lan' })).text, 'Im eigenen Netzwerk erreichbar.')
   assert.equal(
     describeLinkStatus(
       linkInput({ mode: 'domain', domainReady: true, tunnel: { status: 'error', detail: '', cloudflaredFound: true } })
