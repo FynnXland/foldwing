@@ -41,11 +41,6 @@ function modes(relayHost: string): { mode: LinkMode; title: string; desc: string
       desc: `Der Link funktioniert überall. Er läuft über ${relayHost}, die Dateien bleiben auf deinem Rechner und werden nur durchgereicht.`
     },
     {
-      mode: 'lan',
-      title: 'Nur im eigenen Netzwerk',
-      desc: 'Der Link funktioniert nur bei Leuten im selben WLAN oder Netzwerk. Nichts geht übers Internet.'
-    },
-    {
       mode: 'domain',
       title: 'Über deine eigene Domain',
       desc: `Mit deinem eigenen Cloudflare-Tunnel. ${relayHost} ist dann nicht beteiligt.`
@@ -138,11 +133,14 @@ export function SettingsView({
   const [linkBusy, setLinkBusy] = useState(false)
   const [test, setTest] = useState<TestState>({ phase: 'idle' })
   const [showDomain, setShowDomain] = useState(false)
+  // „Erweitert“ (eigene Domain) ist zu, solange du den Standardweg nutzt.
+  const [advancedOpen, setAdvancedOpen] = useState(false)
 
   useEffect(() => {
     if (!links) return
     setDomain(links.publicBaseUrl)
     setShowDomain(links.mode === 'domain')
+    if (links.mode === 'domain') setAdvancedOpen(true)
   }, [links?.publicBaseUrl, links?.mode])
 
   const chooseMode = async (mode: LinkMode): Promise<void> => {
@@ -194,6 +192,8 @@ export function SettingsView({
       detail = `Deine Domain erreicht ${APP_NAME} auf diesem Rechner. Die Links funktionieren.`
     } else if (res.isThisServer === false && res.status) {
       detail = `Unter der Adresse antwortet etwas anderes (HTTP ${res.status}). Schau im Cloudflare-Dashboard nach, wohin der Tunnel zeigt.`
+    } else if (res.error === 'not-configured') {
+      detail = 'Trag Adresse und Tunnel-Token ein und speichere, dann kannst du testen.'
     } else if (res.error === 'timeout') {
       detail = 'Keine Antwort. Wahrscheinlich zeigt die Domain noch nicht auf diesen Tunnel.'
     } else {
@@ -345,114 +345,132 @@ export function SettingsView({
           <h2 className="setting-card__title" id="set-links">
             Links
           </h2>
-          <p className="setting-card__desc">Über welchen Weg andere deine Links erreichen.</p>
+          <p className="setting-card__desc">
+            {mode === 'domain'
+              ? 'Deine Links laufen über deine eigene Domain.'
+              : `Deine Links laufen über ${relayHost}. Die Dateien bleiben auf deinem Rechner und werden nur durchgereicht.`}
+          </p>
 
-          <div className="mode-list" role="radiogroup" aria-labelledby="set-links">
-            {modes(relayHost).map((m) => {
-              const active =
-                m.mode === 'domain' ? showDomain || mode === 'domain' : mode === m.mode && !showDomain
-              return (
-                <div key={m.mode}>
-                  <label className={`mode-option ${active ? 'mode-option--active' : ''}`}>
-                    <input
-                      type="radio"
-                      name="link-mode"
-                      checked={active}
-                      disabled={linkBusy}
-                      onChange={() => void chooseMode(m.mode)}
-                    />
-                    <span>
-                      <span className="mode-option__title">{m.title}</span>
-                      <span className="mode-option__desc">{m.desc}</span>
-                    </span>
-                  </label>
+          <p className="note">
+            <button
+              className="textlink"
+              aria-expanded={advancedOpen}
+              aria-controls={`${fid}-advanced`}
+              onClick={() => setAdvancedOpen((v) => !v)}
+            >
+              <span aria-hidden>{advancedOpen ? '▾ ' : '▸ '}</span>
+              Erweitert
+            </button>
+          </p>
 
-                  {m.mode === 'domain' && active && (
-                    <div className="mode-extra">
-                      {domainPending && (
-                        <p className="mode-extra__note">
-                          Noch nicht aktiv. Trag Adresse und Tunnel-Token ein und speichere, dann
-                          laufen deine Links über deine Domain.
-                        </p>
-                      )}
-                      <div className="field">
-                        <label className="field__label" htmlFor={`${fid}-domain`}>
-                          Adresse
-                        </label>
-                        <input
-                          id={`${fid}-domain`}
-                          className="input input--mono"
-                          placeholder="share.example.com"
-                          spellCheck={false}
-                          value={domain}
-                          onChange={(e) => setDomain(e.target.value)}
-                        />
-                      </div>
-                      <div className="field">
-                        <label className="field__label" htmlFor={`${fid}-token`}>
-                          Tunnel-Token
-                        </label>
-                        <input
-                          id={`${fid}-token`}
-                          className="input input--mono"
-                          type="password"
-                          autoComplete="off"
-                          placeholder={
-                            links?.hasToken
-                              ? 'Ist gespeichert. Zum Ändern einen neuen eintragen.'
-                              : 'eyJ… aus dem Cloudflare-Dashboard'
-                          }
-                          value={token}
-                          onChange={(e) => setToken(e.target.value)}
-                        />
-                        {guideUrl && (
-                          <span className="field__hint">
-                            Wie du Domain und Tunnel einrichtest, steht in der{' '}
-                            <button className="textlink" onClick={() => window.foldwing.openExternal(guideUrl)}>
-                              Anleitung
-                            </button>
-                            .
-                          </span>
+          <div id={`${fid}-advanced`} hidden={!advancedOpen}>
+            <div className="mode-list" role="radiogroup" aria-labelledby="set-links">
+              {modes(relayHost).map((m) => {
+                const active =
+                  m.mode === 'domain' ? showDomain || mode === 'domain' : mode === m.mode && !showDomain
+                return (
+                  <div key={m.mode}>
+                    <label className={`mode-option ${active ? 'mode-option--active' : ''}`}>
+                      <input
+                        type="radio"
+                        name="link-mode"
+                        checked={active}
+                        disabled={linkBusy}
+                        onChange={() => void chooseMode(m.mode)}
+                      />
+                      <span>
+                        <span className="mode-option__title">{m.title}</span>
+                        <span className="mode-option__desc">{m.desc}</span>
+                      </span>
+                    </label>
+
+                    {m.mode === 'domain' && active && (
+                      <div className="mode-extra">
+                        {domainPending && (
+                          <p className="mode-extra__note">
+                            Noch nicht aktiv. Trag Adresse und Tunnel-Token ein und speichere, dann
+                            laufen deine Links über deine Domain.
+                          </p>
                         )}
-                      </div>
-                      <div className="setting-row">
-                        <button className="btn btn--primary" onClick={saveDomain} disabled={linkBusy}>
-                          {domainPending ? 'Speichern und verwenden' : 'Speichern'}
-                        </button>
-                        {mode === 'domain' && (
-                          <button className="btn" onClick={runTest} disabled={test.phase === 'running'}>
-                            {test.phase === 'running' ? 'Teste …' : 'Verbindung testen'}
-                          </button>
-                        )}
-                      </div>
-                      {linkMsg && (
-                        <p
-                          className={`status-line ${linkMsg.ok ? 'status-line--ok' : 'status-line--problem'}`}
-                          role={linkMsg.ok ? 'status' : 'alert'}
-                          style={{ marginTop: 0 }}
-                        >
-                          {linkMsg.text}
-                        </p>
-                      )}
-                      {test.phase === 'done' && (
-                        <div className={`test-result ${test.ok ? 'test-result--ok' : 'test-result--fail'}`} role="status">
-                          <span className="test-result__icon" aria-hidden>
-                            <Icon name={test.ok ? 'check' : 'alert'} size={18} />
-                          </span>
-                          <div>
-                            <div className="test-result__head">
-                              {test.ok ? 'Erreichbar' : 'Noch nicht erreichbar'}
-                            </div>
-                            <div className="test-result__detail">{test.detail}</div>
-                            <code className="test-result__target">{test.target}</code>
-                          </div>
+                        <div className="field">
+                          <label className="field__label" htmlFor={`${fid}-domain`}>
+                            Adresse
+                          </label>
+                          <input
+                            id={`${fid}-domain`}
+                            className="input input--mono"
+                            placeholder="share.example.com"
+                            spellCheck={false}
+                            value={domain}
+                            onChange={(e) => setDomain(e.target.value)}
+                          />
                         </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )
-            })}
+                        <div className="field">
+                          <label className="field__label" htmlFor={`${fid}-token`}>
+                            Tunnel-Token
+                          </label>
+                          <input
+                            id={`${fid}-token`}
+                            className="input input--mono"
+                            type="password"
+                            autoComplete="off"
+                            placeholder={
+                              links?.hasToken
+                                ? 'Ist gespeichert. Zum Ändern einen neuen eintragen.'
+                                : 'eyJ… aus dem Cloudflare-Dashboard'
+                            }
+                            value={token}
+                            onChange={(e) => setToken(e.target.value)}
+                          />
+                          {guideUrl && (
+                            <span className="field__hint">
+                              Wie du Domain und Tunnel einrichtest, steht in der{' '}
+                              <button className="textlink" onClick={() => window.foldwing.openExternal(guideUrl)}>
+                                Anleitung
+                              </button>
+                              .
+                            </span>
+                          )}
+                        </div>
+                        <div className="setting-row">
+                          <button className="btn btn--primary" onClick={saveDomain} disabled={linkBusy}>
+                            {domainPending ? 'Speichern und verwenden' : 'Speichern'}
+                          </button>
+                          {mode === 'domain' && (
+                            <button className="btn" onClick={runTest} disabled={test.phase === 'running'}>
+                              {test.phase === 'running' ? 'Teste …' : 'Verbindung testen'}
+                            </button>
+                          )}
+                        </div>
+                        {linkMsg && (
+                          <p
+                            className={`status-line ${linkMsg.ok ? 'status-line--ok' : 'status-line--problem'}`}
+                            role={linkMsg.ok ? 'status' : 'alert'}
+                            style={{ marginTop: 0 }}
+                          >
+                            {linkMsg.text}
+                          </p>
+                        )}
+                        {test.phase === 'done' && (
+                          <div className={`test-result ${test.ok ? 'test-result--ok' : 'test-result--fail'}`} role="status">
+                            <span className="test-result__icon" aria-hidden>
+                              <Icon name={test.ok ? 'check' : 'alert'} size={18} />
+                            </span>
+                            <div>
+                              <div className="test-result__head">
+                                {test.ok ? 'Erreichbar' : 'Noch nicht erreichbar'}
+                              </div>
+                              <div className="test-result__detail">{test.detail}</div>
+                              <code className="test-result__target">{test.target}</code>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
           </div>
 
           <p className={`status-line ${statusLineClass(linkStatus)}`} role="status">

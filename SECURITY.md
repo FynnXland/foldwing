@@ -18,7 +18,7 @@ Helpful to include:
 
 - the Foldwing version and your operating system. Foldwing shows its version in the settings
   (gear icon) on the card *Über Foldwing* (About Foldwing).
-- the link mode you use (*Internet*, *Nur im eigenen Netzwerk* or *Eigene Domain*)
+- the link mode you use (*Internet* or *Eigene Domain*)
 - what an attacker can do, and under which conditions
 - steps to reproduce, ideally a minimal proof of concept
 - whether you'd like to be credited in the advisory

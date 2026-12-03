@@ -3,14 +3,15 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ConfigStore, migrateConfig, pickLanAddress, DEFAULTS, RETIRED_KEYS, CONFIG_VERSION } from '../src/main/config'
+import { ConfigStore, migrateConfig, DEFAULTS, RETIRED_KEYS, CONFIG_VERSION } from '../src/main/config'
+import { RELAY_NOTICE_VERSION, relayNoticeAccepted } from '../src/main/sharing-policy'
 
 test('migrateConfig: leere/ungültige Eingabe -> Standard (Relay, Updates an)', () => {
   for (const input of [undefined, null, 42, 'x', []]) {
     const { config } = migrateConfig(input)
     assert.equal(config.linkMode, 'relay')
     assert.deepEqual(config.updates, { auto: true })
-    assert.deepEqual(config.relay, { deviceId: '', secretEnc: '', noticeAccepted: false })
+    assert.deepEqual(config.relay, { deviceId: '', secretEnc: '', noticeVersion: 0 })
     assert.equal(config.configVersion, CONFIG_VERSION)
   }
   assert.deepEqual(migrateConfig({ configVersion: CONFIG_VERSION }).config, DEFAULTS)
@@ -100,12 +101,12 @@ test('Migration: übrige Einstellungen bleiben, Config v1 hebt closeToTray an', 
 test('Config v3: Betriebsart, Relay-Identität und Updates werden übernommen; Unsinn fällt zurück', () => {
   const ok = migrateConfig({
     configVersion: 3,
-    linkMode: 'lan',
-    relay: { deviceId: 'Ab3dEf7h', secretEnc: 'safe:xyz', noticeAccepted: true },
+    linkMode: 'domain',
+    relay: { deviceId: 'Ab3dEf7h', secretEnc: 'safe:xyz', noticeVersion: 2 },
     updates: { auto: false }
   })
-  assert.equal(ok.config.linkMode, 'lan')
-  assert.deepEqual(ok.config.relay, { deviceId: 'Ab3dEf7h', secretEnc: 'safe:xyz', noticeAccepted: true })
+  assert.equal(ok.config.linkMode, 'domain')
+  assert.deepEqual(ok.config.relay, { deviceId: 'Ab3dEf7h', secretEnc: 'safe:xyz', noticeVersion: 2 })
   assert.equal(ok.config.updates.auto, false)
 
   const bad = migrateConfig({
@@ -115,7 +116,7 @@ test('Config v3: Betriebsart, Relay-Identität und Updates werden übernommen; U
     updates: { auto: 'ja' }
   })
   assert.equal(bad.config.linkMode, 'relay')
-  assert.deepEqual(bad.config.relay, { deviceId: '', secretEnc: '', noticeAccepted: false })
+  assert.deepEqual(bad.config.relay, { deviceId: '', secretEnc: '', noticeVersion: 0 })
   assert.equal(bad.config.updates.auto, true)
 })
 
@@ -158,20 +159,85 @@ test('ConfigStore: migriert die Datei beim Laden und schreibt sie bereinigt zur�
   }
 })
 
-test('pickLanAddress: echtes Heimnetz vor virtuellen Karten, nie 169.254.x.x', () => {
-  const v4 = (address: string, internal = false) => ({ family: 'IPv4', address, internal })
-  assert.equal(
-    pickLanAddress({
-      'Ethernet 3': [v4('169.254.83.107')],
-      'vEthernet (WSL)': [v4('172.20.16.1')],
-      Tailscale: [v4('100.101.102.103')],
-      WLAN: [{ family: 'IPv6', address: 'fe80::1', internal: false }, v4('192.168.178.30')],
-      Loopback: [v4('127.0.0.1', true)]
-    }),
-    '192.168.178.30'
-  )
-  assert.equal(pickLanAddress({ 'vEthernet (WSL)': [v4('172.20.16.1')], Tailscale: [v4('100.64.0.2')] }), '172.20.16.1')
-  assert.equal(pickLanAddress({ Tailscale: [v4('100.64.0.2')] }), '100.64.0.2')
-  assert.equal(pickLanAddress({ eth0: [{ family: 4, address: '10.0.0.5', internal: false }] }), '10.0.0.5')
-  assert.equal(pickLanAddress({ 'Ethernet 3': [v4('169.254.1.1')], lo: [v4('127.0.0.1', true)] }), null)
+const RELAY_ID = { deviceId: 'Ab3dEf7h', secretEnc: 'safe:xyz' }
+
+test('Hinweis-Version: altes noticeAccepted wird zu Version 1 und bleibt bestätigt', () => {
+  const accepted = migrateConfig({ configVersion: 3, linkMode: 'relay', relay: { ...RELAY_ID, noticeAccepted: true } })
+  assert.equal(accepted.changed, true)
+  assert.equal(accepted.config.relay.noticeVersion, 1)
+  assert.ok(!('noticeAccepted' in accepted.config.relay))
+  assert.equal(relayNoticeAccepted(accepted.config.relay.noticeVersion), true, 'gleicher Hinweis, keine neue Frage')
+
+  const open = migrateConfig({ configVersion: 3, relay: { ...RELAY_ID, noticeAccepted: false } })
+  assert.equal(open.config.relay.noticeVersion, 0)
+  assert.equal(migrateConfig({ configVersion: 3, relay: { ...RELAY_ID, noticeAccepted: 'ja' } }).config.relay.noticeVersion, 0)
+  // Schon vor Version 3 der Config (v2) gespeichertes Häkchen zählt genauso.
+  assert.equal(migrateConfig({ configVersion: 2, relay: { ...RELAY_ID, noticeAccepted: true } }).config.relay.noticeVersion, 1)
+})
+
+test('Hinweis-Version: gespeicherte Zahl bleibt, Unsinn wird 0, die Zahl schlägt das alte Häkchen', () => {
+  const v = (relay: Record<string, unknown>) => migrateConfig({ configVersion: 3, relay: { ...RELAY_ID, ...relay } }).config.relay.noticeVersion
+  assert.equal(v({ noticeVersion: RELAY_NOTICE_VERSION }), RELAY_NOTICE_VERSION)
+  assert.equal(v({ noticeVersion: 5 }), 5)
+  assert.equal(v({ noticeVersion: 0, noticeAccepted: true }), 0)
+  for (const bad of [-1, 1.5, NaN, '2', null, true, {}]) assert.equal(v({ noticeVersion: bad }), 0, String(bad))
+})
+
+test('Migration: linkMode lan -> relay und Hinweis ausdrücklich nicht bestätigt', () => {
+  for (const relay of [
+    { ...RELAY_ID, noticeAccepted: true },
+    { ...RELAY_ID, noticeAccepted: true, noticeVersion: RELAY_NOTICE_VERSION },
+    { ...RELAY_ID, noticeVersion: 99 },
+    { ...RELAY_ID },
+    undefined
+  ]) {
+    const { config, changed } = migrateConfig({ configVersion: 3, linkMode: 'lan', relay })
+    assert.equal(changed, true)
+    assert.equal(config.linkMode, 'relay')
+    assert.equal(config.relay.noticeVersion, 0, JSON.stringify(relay))
+    assert.equal(relayNoticeAccepted(config.relay.noticeVersion), false)
+    // Idempotent: ein zweiter Durchlauf ändert nichts mehr und bestätigt nichts.
+    const again = migrateConfig(JSON.parse(JSON.stringify(config)))
+    assert.equal(again.changed, false)
+    assert.equal(again.config.linkMode, 'relay')
+    assert.equal(again.config.relay.noticeVersion, 0)
+  }
+  // Domain-Einrichtung eines lan-Nutzers (falls vorhanden) bleibt erhalten.
+  const keep = migrateConfig({
+    configVersion: 3,
+    linkMode: 'lan',
+    publicBaseUrl: 'https://share.example.com',
+    tunnel: { token: 'eyJ-token', cloudflaredPath: '' }
+  }).config
+  assert.equal(keep.linkMode, 'relay')
+  assert.equal(keep.publicBaseUrl, 'https://share.example.com')
+  assert.equal(keep.tunnel.token, 'eyJ-token')
+})
+
+test('Migration: Domain-Modus behält seinen Hinweis-Stand, lan-Regel greift nur für lan', () => {
+  const { config } = migrateConfig({ configVersion: 3, linkMode: 'domain', relay: { ...RELAY_ID, noticeVersion: RELAY_NOTICE_VERSION } })
+  assert.equal(config.linkMode, 'domain')
+  assert.equal(config.relay.noticeVersion, RELAY_NOTICE_VERSION)
+  assert.equal(relayNoticeAccepted(config.relay.noticeVersion), true)
+  // Config vor 1.4.0 hatte nie 'lan' als Modus; sie wird wie bisher abgeleitet.
+  assert.equal(migrateConfig({ configVersion: 2, linkMode: 'lan' }).config.linkMode, 'relay')
+})
+
+test('ConfigStore: lan-Datei wird beim Laden auf relay/unbestätigt gesetzt und so zurückgeschrieben', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'foldwing-config-lan-'))
+  try {
+    const file = join(dir, 'foldwing-config.json')
+    writeFileSync(file, JSON.stringify({ configVersion: 3, linkMode: 'lan', relay: { ...RELAY_ID, noticeAccepted: true } }))
+    const cfg = await new ConfigStore(dir).load()
+    assert.equal(cfg.linkMode, 'relay')
+    assert.equal(cfg.relay.noticeVersion, 0)
+    const onDisk = JSON.parse(readFileSync(file, 'utf8'))
+    assert.equal(onDisk.linkMode, 'relay')
+    assert.equal(onDisk.relay.noticeVersion, 0)
+    assert.ok(!('noticeAccepted' in onDisk.relay))
+    // Neustart: bleibt unbestätigt.
+    assert.equal((await new ConfigStore(dir).load()).relay.noticeVersion, 0)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

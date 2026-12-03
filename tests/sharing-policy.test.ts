@@ -6,6 +6,9 @@ import {
   hotkeyLabel,
   trayTooltip,
   describeLinkStatus,
+  chooseTunnel,
+  relayNoticeAccepted,
+  RELAY_NOTICE_VERSION,
   IDLE_GRACE_MS,
   HOLD_MS,
   type SharingInput,
@@ -255,20 +258,15 @@ function linkInput(over: Partial<LinkStatusInput> = {}): LinkStatusInput {
     tunnel: { status: 'connected', detail: '', cloudflaredFound: true },
     relay: { state: 'online', text: 'Erreichbar. Deine Links funktionieren.' },
     domainReady: false,
-    lanAddress: '192.168.0.20',
     relayAccepted: true,
     ...over
   }
 }
 
 test('describeLinkStatus: nichts geteilt -> ruht, in jeder Betriebsart', () => {
-  for (const mode of ['relay', 'lan'] as const) {
-    assert.equal(describeLinkStatus(linkInput({ mode, running: false })).state, 'resting')
+  for (const mode of ['relay', 'domain'] as const) {
+    assert.equal(describeLinkStatus(linkInput({ mode, domainReady: true, running: false })).state, 'resting')
   }
-  assert.equal(
-    describeLinkStatus(linkInput({ mode: 'domain', domainReady: true, running: false })).state,
-    'resting'
-  )
 })
 
 test('describeLinkStatus: Relay wartet ohne Bestätigung des Hinweises', () => {
@@ -302,19 +300,51 @@ test('describeLinkStatus: Relay folgt Tunnel und Anmeldung', () => {
   assert.match(missing.text, /fehlt \(cloudflared\)/)
 })
 
-test('describeLinkStatus: eigenes Netz und eigene Domain', () => {
-  assert.equal(describeLinkStatus(linkInput({ mode: 'lan' })).state, 'online')
-  assert.equal(describeLinkStatus(linkInput({ mode: 'lan', lanAddress: null })).state, 'offline')
+test('describeLinkStatus: eigene Domain', () => {
   const incomplete = describeLinkStatus(linkInput({ mode: 'domain', domainReady: false }))
   assert.equal(incomplete.state, 'error')
   assert.match(incomplete.text, /Tunnel-Token/)
   assert.equal(describeLinkStatus(linkInput({ mode: 'domain', domainReady: true })).state, 'online')
   assert.equal(describeLinkStatus(linkInput({ mode: 'domain', domainReady: true })).text, 'Über deine Domain erreichbar.')
-  assert.equal(describeLinkStatus(linkInput({ mode: 'lan' })).text, 'Im eigenen Netzwerk erreichbar.')
   assert.equal(
     describeLinkStatus(
       linkInput({ mode: 'domain', domainReady: true, tunnel: { status: 'error', detail: '', cloudflaredFound: true } })
     ).state,
     'offline'
   )
+})
+
+// ---- Hinweis vor der Relay-Anmeldung und Tunnel-Wahl -----------------------------------
+
+test('relayNoticeAccepted: nur die aktuelle oder eine neuere Version zählt', () => {
+  assert.equal(RELAY_NOTICE_VERSION, 1)
+  assert.equal(relayNoticeAccepted(0), false)
+  assert.equal(relayNoticeAccepted(RELAY_NOTICE_VERSION - 1), false)
+  assert.equal(relayNoticeAccepted(RELAY_NOTICE_VERSION), true)
+  assert.equal(relayNoticeAccepted(RELAY_NOTICE_VERSION + 1), true)
+  assert.equal(relayNoticeAccepted(NaN), false)
+  assert.equal(relayNoticeAccepted(-1), false)
+})
+
+test('chooseTunnel: Relay ohne bestätigten Hinweis bekommt nie einen Tunnel', () => {
+  for (const domainReady of [false, true]) {
+    for (const noticeVersion of [0, RELAY_NOTICE_VERSION - 1]) {
+      assert.equal(chooseTunnel({ mode: 'relay', noticeVersion, domainReady }), null, `v${noticeVersion}`)
+    }
+    assert.equal(chooseTunnel({ mode: 'relay', noticeVersion: RELAY_NOTICE_VERSION, domainReady }), 'quick')
+  }
+})
+
+test('chooseTunnel: eigene Domain nur mit Adresse und Token, unabhängig vom Relay-Hinweis', () => {
+  assert.equal(chooseTunnel({ mode: 'domain', noticeVersion: 0, domainReady: true }), 'token')
+  assert.equal(chooseTunnel({ mode: 'domain', noticeVersion: 0, domainReady: false }), null)
+})
+
+test('Zustand und Tunnel-Wahl sind sich einig: ohne Bestätigung „wartet“, mit Bestätigung Tunnel', () => {
+  for (const noticeVersion of [0, RELAY_NOTICE_VERSION - 1, RELAY_NOTICE_VERSION]) {
+    const relayAccepted = relayNoticeAccepted(noticeVersion)
+    const state = describeLinkStatus(linkInput({ relayAccepted, tunnel: { status: 'off', detail: '', cloudflaredFound: true } })).state
+    const tunnel = chooseTunnel({ mode: 'relay', noticeVersion, domainReady: false })
+    assert.equal(state === 'waiting', tunnel === null, `v${noticeVersion}`)
+  }
 })

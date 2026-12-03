@@ -23,15 +23,13 @@ const SEARCH_FROM = 4
 const host = (url: string): string => url.replace(/^https?:\/\//, '').replace(/\/$/, '')
 
 /** Wo die Links gerade hinführen, in Worten. */
-function whereText(links: LinksInfo | null, server: ServerInfo | null): { where: string; addr?: string } {
+function whereText(links: LinksInfo | null, server: ServerInfo | null): string {
   const mode = links?.mode ?? server?.linkMode ?? 'relay'
-  if (mode === 'lan') {
-    return { where: 'Links nur im eigenen Netzwerk', addr: server?.effectiveBaseUrl ? host(server.effectiveBaseUrl) : undefined }
-  }
   if (mode === 'domain') {
-    return { where: `Links über ${links?.publicBaseUrl ? host(links.publicBaseUrl) : 'deine Domain'}` }
+    // Ohne fertige Einrichtung ist effectiveBaseUrl leer; den Rest sagt der Zustand daneben.
+    return `Links über ${links?.effectiveBaseUrl ? host(links.effectiveBaseUrl) : 'deine eigene Domain'}`
   }
-  return { where: `Links über ${links?.relayBase ? host(links.relayBase) : 'das Internet'}` }
+  return `Links über ${links?.relayBase ? host(links.relayBase) : 'das Internet'}`
 }
 
 /** Teilen-Ansicht: Einstieg (nur solange nichts geteilt ist), Ablage, Liste. */
@@ -103,7 +101,7 @@ export function ShareView({
     return list.slice().reverse()
   }, [items, query])
 
-  const { where, addr } = whereText(links, server)
+  const where = whereText(links, server)
 
   return (
     <>
@@ -123,7 +121,6 @@ export function ShareView({
           <span role="status" className="linkline__status">
             <span className={`dot ${dotClass(linkStatus)}`} aria-hidden />
             <span className="linkline__where">{where}</span>
-            {addr && <span className="linkline__addr">{addr}</span>}
             {linkStatus && <span>· {shortState(linkStatus, true)}</span>}
           </span>
           <button className="textlink" onClick={onOpenSettings}>

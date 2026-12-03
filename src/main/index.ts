@@ -41,7 +41,7 @@ import {
   isHotkeyActive,
   captureUnavailableReason
 } from './capture'
-import { ConfigStore, CONFIG_FILE, detectLanAddress, CaptureConfig, type AppConfig, type LinkMode } from './config'
+import { ConfigStore, CONFIG_FILE, CaptureConfig, type AppConfig, type LinkMode } from './config'
 import { TunnelManager, type TunnelRunOptions, type TunnelState } from './tunnel'
 import { createTunnelDnsProbe } from './tunnel-dns'
 import {
@@ -49,7 +49,10 @@ import {
   countActiveShares,
   trayTooltip,
   describeLinkStatus,
+  chooseTunnel,
+  relayNoticeAccepted,
   HOLD_MS,
+  RELAY_NOTICE_VERSION,
   type LinkStatus
 } from './sharing-policy'
 import {
@@ -137,8 +140,6 @@ function traceRelay(state: RelayState): void {
 let store: ShareStore
 let config: ConfigStore
 let serverHandle: ServerHandle | null = null
-/** Schnittstelle, auf der der Server lauscht (undefined = alle). */
-let serverHost: string | undefined
 let tunnel: TunnelManager
 let relay: RelayClient
 let tray: Tray | null = null
@@ -510,22 +511,35 @@ function currentDeviceId(): string | null {
 
 // ---- Links und ihr Zustand -----------------------------------------------------
 
-/** Basis für LAN- und Domain-Links: konfigurierte Domain oder LAN-/localhost-Adresse. */
-function lanOrDomainBase(): string {
+/** Eigene Domain fertig eingerichtet (Adresse und Tunnel-Token)? */
+function domainReady(cfg: AppConfig = config.get()): boolean {
+  return !!(cfg.publicBaseUrl && cfg.tunnel.token.trim())
+}
+
+/** Hinweis vor der Anmeldung beim Relay in der aktuellen Version bestätigt? */
+function relayAccepted(cfg: AppConfig = config.get()): boolean {
+  return relayNoticeAccepted(cfg.relay.noticeVersion)
+}
+
+/**
+ * Basis der Domain-Links, ohne Schrägstrich am Ende. Leer, solange die eigene
+ * Domain nicht fertig eingerichtet ist – dann gibt es keinen Link.
+ */
+function domainBase(): string {
   const cfg = config.get()
-  if (cfg.linkMode === 'domain' && cfg.publicBaseUrl) return cfg.publicBaseUrl.replace(/\/+$/, '')
-  const port = serverHandle?.port ?? cfg.port
-  return `http://${detectLanAddress() ?? 'localhost'}:${port}`
+  return domainReady(cfg) ? cfg.publicBaseUrl.replace(/\/+$/, '') : ''
 }
 
-/** Was die Oberfläche als Adresse der Links zeigt. */
+/** Was die Oberfläche als Adresse der Links zeigt (leer = noch keine). */
 function effectiveBaseUrl(): string {
-  return config.get().linkMode === 'relay' ? RELAY_BASE : lanOrDomainBase()
+  return config.get().linkMode === 'relay' ? RELAY_BASE : domainBase()
 }
 
+/** Teilbarer Link einer Freigabe; leer, solange die eigene Domain nicht eingerichtet ist. */
 function shareUrl(id: string): string {
   if (config.get().linkMode === 'relay') return relayShareUrl(RELAY_BASE, relayIdentity().deviceId, id)
-  return `${lanOrDomainBase()}/s/${id}`
+  const base = domainBase()
+  return base ? `${base}/s/${id}` : ''
 }
 
 /** Zustand der Links für Kopfzeile, Banner, Einstellungen und Infobereich. */
@@ -536,9 +550,8 @@ function linkStatus(): LinkStatus {
     running: !!serverHandle,
     tunnel: tunnel.getState(),
     relay: relay.getStatus(),
-    domainReady: !!(cfg.publicBaseUrl && cfg.tunnel.token.trim()),
-    lanAddress: detectLanAddress(),
-    relayAccepted: cfg.relay.noticeAccepted
+    domainReady: domainReady(cfg),
+    relayAccepted: relayAccepted(cfg)
   })
 }
 
@@ -579,7 +592,7 @@ function linksSnapshot(): {
     relayInfoUrl: RELAY_BASE + RELAY_INFO_PATH,
     relayRulesUrl: RELAY_BASE + RELAY_RULES_PATH,
     relayPrivacyUrl: RELAY_BASE + RELAY_PRIVACY_PATH,
-    relayAccepted: cfg.relay.noticeAccepted,
+    relayAccepted: relayAccepted(cfg),
     deviceId: currentDeviceId(),
     effectiveBaseUrl: effectiveBaseUrl(),
     status: linkStatus()
@@ -604,21 +617,18 @@ function quickTunnelConfigPath(): string {
 let waitingNotified = false
 
 /**
- * Welcher Tunnel passt zur Betriebsart? null = keiner (eigenes Netz, Domain
- * unvollständig, oder der Hinweis vor der ersten Relay-Anmeldung ist noch offen).
+ * Welcher Tunnel passt zur Betriebsart? null = keiner (Domain unvollständig, oder
+ * der Hinweis vor der Relay-Anmeldung ist in der aktuellen Version noch offen).
+ * Die Entscheidung trifft chooseTunnel() (sharing-policy.ts, getestet).
  */
 function wantedTunnel(port: number): TunnelRunOptions | null {
   const cfg = config.get()
-  if (cfg.linkMode === 'relay') {
-    if (!cfg.relay.noticeAccepted) {
-      // Ohne „Okay“ keine Anmeldung. Ist das Fenster gerade nicht zu sehen
-      // (Screenshot oder Rechtsklick-Teilen aus dem Infobereich), einmal Bescheid geben.
-      if (!waitingNotified && !(mainWin && !mainWin.isDestroyed() && mainWin.isVisible())) {
-        waitingNotified = true
-        notify('Dein Link wartet noch', `Öffne ${APP_NAME} und bestätige kurz den Hinweis, dann geht der Link los.`)
-      }
-      return null
-    }
+  const kind = chooseTunnel({
+    mode: cfg.linkMode,
+    noticeVersion: cfg.relay.noticeVersion,
+    domainReady: domainReady(cfg)
+  })
+  if (kind === 'quick') {
     return {
       mode: 'quick',
       port,
@@ -626,8 +636,16 @@ function wantedTunnel(port: number): TunnelRunOptions | null {
       cloudflaredPath: cfg.tunnel.cloudflaredPath
     }
   }
-  if (cfg.linkMode === 'domain' && cfg.publicBaseUrl && cfg.tunnel.token.trim()) {
+  if (kind === 'token') {
     return { mode: 'token', token: cfg.tunnel.token, cloudflaredPath: cfg.tunnel.cloudflaredPath }
+  }
+  if (cfg.linkMode === 'relay') {
+    // Ohne „Okay“ keine Anmeldung. Ist das Fenster gerade nicht zu sehen
+    // (Screenshot oder Rechtsklick-Teilen aus dem Infobereich), einmal Bescheid geben.
+    if (!waitingNotified && !(mainWin && !mainWin.isDestroyed() && mainWin.isVisible())) {
+      waitingNotified = true
+      notify('Dein Link wartet noch', `Öffne ${APP_NAME} und bestätige kurz den Hinweis, dann geht der Link los.`)
+    }
   }
   return null
 }
@@ -908,16 +926,22 @@ app.on('before-quit', (event) => {
   })()
 })
 
-async function startEmbeddedServer(host: string | undefined): Promise<void> {
+/**
+ * Der Server lauscht in beiden Betriebsarten nur auf 127.0.0.1: Abgeholt wird
+ * ausschließlich über cloudflared auf diesem Rechner (Quick Tunnel bzw. der
+ * Tunnel der eigenen Domain, dessen Ziel `http://localhost:<port>` ist).
+ */
+const SERVER_HOST = '127.0.0.1'
+
+async function startEmbeddedServer(): Promise<void> {
   const cfg = config.get()
   const hooks: ServerHooks = { deviceId: currentDeviceId }
   try {
-    serverHandle = await startServer(store, cfg.port, hooks, host)
+    serverHandle = await startServer(store, cfg.port, hooks, SERVER_HOST)
   } catch {
     // Port belegt -> vom System einen freien wählen lassen.
-    serverHandle = await startServer(store, 0, hooks, host)
+    serverHandle = await startServer(store, 0, hooks, SERVER_HOST)
   }
-  serverHost = host
 }
 
 /** Serverstatus in einer Form, die Abfrage und Broadcast gleichermaßen nutzen. */
@@ -926,14 +950,12 @@ function serverInfo(): {
   port: number
   linkMode: LinkMode
   effectiveBaseUrl: string
-  lan: string | null
 } {
   return {
     running: !!serverHandle,
     port: serverHandle?.port ?? config.get().port,
     linkMode: config.get().linkMode,
-    effectiveBaseUrl: effectiveBaseUrl(),
-    lan: detectLanAddress()
+    effectiveBaseUrl: effectiveBaseUrl()
   }
 }
 
@@ -960,13 +982,10 @@ function queueServerStep(step: () => Promise<void>, where: string): Promise<void
 /** Server und – je nach Betriebsart – den Tunnel hochfahren. Mehrfach aufrufbar. */
 async function startSharing(): Promise<void> {
   const relayMode = config.get().linkMode === 'relay'
-  // Im Relay-Modus holt nur cloudflared lokal ab – dann lauscht der Server auch
-  // nur auf 127.0.0.1. Im eigenen Netz und mit eigener Domain auf allen Adressen.
-  const host = relayMode ? '127.0.0.1' : undefined
-  if (serverHandle && serverHost !== host) await stopSharing() // Betriebsart gewechselt
+  // Wechsel der Betriebsart setzt restartSharing() neu auf (Server und Tunnel).
   if (!serverHandle) {
     if (relayMode) relayIdentity() // /api/health muss die Geräte-ID schon kennen
-    await startEmbeddedServer(host)
+    await startEmbeddedServer()
     trace('server-listening')
     broadcastServerInfo()
   }
@@ -1373,10 +1392,11 @@ function registerIpc(): void {
   // ---- Links: Betriebsart, eigene Domain, Zustand ----
   ipcMain.handle('links:get', () => linksSnapshot())
 
-  // Hinweis vor der ersten Relay-Anmeldung bestätigt („Okay, Link erstellen“).
+  // Hinweis vor der Relay-Anmeldung bestätigt („Okay, Link erstellen“): die
+  // aktuelle Version merken, erst danach darf sich die App anmelden.
   ipcMain.handle('links:acceptRelay', async () => {
-    if (!config.get().relay.noticeAccepted) {
-      await config.patch({ relay: { ...config.get().relay, noticeAccepted: true } })
+    if (!relayAccepted()) {
+      await config.patch({ relay: { ...config.get().relay, noticeVersion: RELAY_NOTICE_VERSION } })
       await reconcileSharing()
       broadcastLinkStatus()
     }
@@ -1388,7 +1408,7 @@ function registerIpc(): void {
     async (_e, patch: { mode?: LinkMode; publicBaseUrl?: string; token?: string }) => {
       const cfg = config.get()
       const next: Partial<AppConfig> = {}
-      if (patch?.mode === 'relay' || patch?.mode === 'lan' || patch?.mode === 'domain') {
+      if (patch?.mode === 'relay' || patch?.mode === 'domain') {
         next.linkMode = patch.mode
       }
       if (typeof patch?.publicBaseUrl === 'string') {
@@ -1417,10 +1437,13 @@ function registerIpc(): void {
   ipcMain.handle('links:testDomain', async () => {
     // Testen braucht Server und Tunnel – auch im Ruhezustand. Eine Weile
     // festhalten und einem gerade startenden Tunnel Zeit zum Verbinden geben.
+    const base = domainBase()
+    if (config.get().linkMode !== 'domain' || !base) {
+      return { ok: false, target: '', error: 'not-configured' }
+    }
     holdSharing(HOLD_MS)
     await reconcileSharing()
     await waitForTunnel(15_000)
-    const base = lanOrDomainBase()
     const target = `${base}/api/health`
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 7000)
@@ -1542,8 +1565,14 @@ async function shareFileFromPath(filePath: string): Promise<void> {
     uploadSettled()
   }
   const share = toShare(meta)
-  await clipboard.writeText(share.url).catch(() => undefined)
   broadcastShareAdded(share)
+  if (!share.url) {
+    // Eigene Domain gewählt, aber noch nicht fertig eingerichtet: kein Link.
+    showMainWindow()
+    notify('Noch kein Link', `${meta.name} ist abgelegt. Richte unter Einstellungen → Links deine Domain fertig ein, dann gibt es den Link.`)
+    return
+  }
+  await clipboard.writeText(share.url).catch(() => undefined)
   showMainWindow()
   notify('Link kopiert', `${meta.name} ist geteilt. Der Link liegt in der Zwischenablage.`)
 }

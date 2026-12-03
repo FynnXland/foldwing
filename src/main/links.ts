@@ -2,7 +2,7 @@
  * Pfadfamilien der Freigabe-Seiten – rein, ohne Electron (getestet in tests/links.test.ts).
  *
  * Dieselbe Freigabe ist unter zwei Pfadfamilien erreichbar:
- *   - LAN/Domain:  /s/<S>, /s/<S>/<F>, /f/<S>, /f/<S>/<F>, /_font/…
+ *   - Direkt (eigene Domain, localhost):  /s/<S>, /s/<S>/<F>, /f/<S>, /f/<S>/<F>, /_font/…
  *   - Relay:       /<T>, /<T>/<F>, /<T>/d, /<T>/<F>/d, /<T>/_font/…   (T = Geräte-ID + S)
  * Der 3D-Betrachter liegt in beiden Familien unter /_/3d/… (feste Dateien, keine
  * Freigabe-Daten; im Relay-Betrieb liefert ihn der Worker selbst aus).
@@ -13,7 +13,7 @@
 import { DEVICE_ID_RE, FILE_ID_RE, TOKEN_RE } from './relay'
 
 export interface ShareLinks {
-  family: 'lan' | 'relay'
+  family: 'direct' | 'relay'
   /** Schlüssel-Präfix für den Vorschau-Cache: gleiche Familie, gleiche URLs. */
   cacheKey: string
   /** Seite der Freigabe bzw. einer Datei der Sammlung. */
@@ -31,11 +31,12 @@ function safe(code: string): string {
   return String(code ?? '').replace(/[^A-Za-z0-9]/g, '')
 }
 
-export function lanLinks(shareId: string): ShareLinks {
+/** Direkte Pfadfamilie (eigene Domain, Abruf über localhost). */
+export function directLinks(shareId: string): ShareLinks {
   const s = safe(shareId)
   return {
-    family: 'lan',
-    cacheKey: 'lan',
+    family: 'direct',
+    cacheKey: 'direct',
     page: (fid) => (fid ? `/s/${s}/${safe(fid)}` : `/s/${s}`),
     raw: (fid) => (fid ? `/f/${s}/${safe(fid)}` : `/f/${s}`),
     fontBase: '/_font'
@@ -108,7 +109,7 @@ export function routeSharePath(path: string, ownDeviceId: string | null): Routed
     return null
   }
 
-  // ---- LAN/Domain-Familie --------------------------------------------------
+  // ---- Direkte Familie (eigene Domain) -------------------------------------
   if (seg[0] === '_font' && seg.length === 2) {
     const m = FONT_RE.exec(seg[1])
     return m ? { kind: 'font', font: m[1] as 'Geist-Variable' | 'GeistMono-Variable' } : null
@@ -117,7 +118,7 @@ export function routeSharePath(path: string, ownDeviceId: string | null): Routed
     const [, id, fid] = seg
     if (!/^[A-Za-z0-9]+$/.test(id)) return null
     if (fid !== undefined && !/^[A-Za-z0-9]+$/.test(fid)) return null
-    return { kind: seg[0] === 's' ? 'page' : 'raw', links: lanLinks(id), shareId: id, fid }
+    return { kind: seg[0] === 's' ? 'page' : 'raw', links: directLinks(id), shareId: id, fid }
   }
 
   // ---- Relay-Familie ---------------------------------------------------------

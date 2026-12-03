@@ -403,14 +403,14 @@ export const GONE_TEXT =
 export const EXPIRED_TEXT =
   'Dieser Link ist abgelaufen. Frag die Person, die ihn dir geschickt hat, nach einem neuen.'
 
-/** Ohne Angabe: LAN/Domain-Familie ohne Freigabe (Startseite, 404 auf /s/…). */
-const NO_SHARE: Pick<ShareLinks, 'family' | 'fontBase' | 'token'> = { family: 'lan', fontBase: '/_font' }
+/** Ohne Angabe: direkte Familie ohne Freigabe (Startseite, 404 auf /s/…). */
+const NO_SHARE: Pick<ShareLinks, 'family' | 'fontBase' | 'token'> = { family: 'direct', fontBase: '/_font' }
 
 /**
  * Fußzeile je Pfadfamilie, Wortlaut nach privat/recht (Abschnitt 4). Über den
  * Relay: Über foldwing.online, Melden, Impressum, Datenschutz (relative Pfade,
- * der Relay bedient bzw. leitet `/_/…` weiter); im eigenen Netz und auf der
- * eigenen Domain steht nur der Name.
+ * der Relay bedient bzw. leitet `/_/…` weiter); auf der eigenen Domain steht
+ * nur der Name.
  */
 function footer(links: Pick<ShareLinks, 'family' | 'token'>): string {
   const name = escapeHtml(APP_NAME)

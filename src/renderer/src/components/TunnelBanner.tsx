@@ -17,7 +17,7 @@ const DISMISS_KEY = 'foldwing.tunnelBanner.dismissed'
  * Hinweisleiste zur Erreichbarkeit der Links (Relay und eigene Domain). Der
  * Info-Hinweis („App offen lassen“) lässt sich dauerhaft wegklicken. Bei einer
  * echten Störung erscheint die Leiste wieder, dann ist sie wichtig. Im Ruhezustand
- * und im eigenen Netz blendet App.tsx sie ganz aus.
+ * blendet App.tsx sie ganz aus.
  */
 export function TunnelBanner({ status, onOpenSettings, onShowNotice, noticeHidden }: Props): JSX.Element | null {
   const [dismissedForever, setDismissedForever] = useState(() => {

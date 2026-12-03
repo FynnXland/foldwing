@@ -38,7 +38,7 @@ funktionieren und unter Linux mindestens sauber degradieren (Wayland: keine Fens
    ZIP einer Sammlung ist unkomprimiert („stored“) – kein Kompressions-Umweg,
    der die Bit-Identität gefährden könnte.
 3. **Kostenfrei betreibbar** – keine laufenden Serverkosten als Grundannahme. Der Relay
-   läuft im kostenlosen Workers-Tarif; im eigenen Netzwerk läuft alles ohne Konto, eine
+   läuft im kostenlosen Workers-Tarif; die Standard-Betriebsart läuft ohne Konto, eine
    eigene Domain ist optional.
 
 ---
@@ -70,16 +70,24 @@ Betrachter nie vom Tunnel. Neue Formate brauchen ein Relay-Deploy, bevor die App
   (8 Zeichen base62) + Freigabe-ID `S` (10 Zeichen). Die App startet einen **Cloudflare Quick
   Tunnel** ohne Konto, prüft `<tunnel>/api/health` selbst und meldet die Tunnel-Adresse beim
   Relay an (`POST /_/api/register`, Heartbeat alle 6 h, Abmeldung, wenn nichts mehr geteilt
-  ist). Der Server lauscht dann nur auf `127.0.0.1`. Vor der ersten Anmeldung muss der
-  Hinweis-Dialog (`RelayNotice.tsx`, `relay.noticeAccepted`) bestätigt sein. Der Worker
+  ist). Vor der Anmeldung muss der Hinweis-Dialog (`RelayNotice.tsx`) in der aktuellen
+  Version bestätigt sein: `relay.noticeVersion` ≥ `RELAY_NOTICE_VERSION`
+  (`sharing-policy.ts`), entschieden von `chooseTunnel()`, das ohne Bestätigung keinen
+  Tunnel liefert. Ändert sich, was der Hinweis zusagt, die Konstante erhöhen. Der Worker
   antwortet auch unter der alten Adresse `share.fynn.land` (Links und Apps aus 1.4.0);
   diese Route nicht entfernen.
-- **`lan`**: Links `http://<LAN-IP>:8787/s/<S>`, kein Tunnel, nichts geht nach außen.
-- **`domain`**: eigene Domain mit eigenem Cloudflare-Tunnel **per Token**,
-  Links `<publicBaseUrl>/s/<S>`; der Relay ist nicht beteiligt.
+- **`domain`** (in der Oberfläche unter „Erweitert“): eigene Domain mit eigenem
+  Cloudflare-Tunnel **per Token**, Links `<publicBaseUrl>/s/<S>`; der Relay ist nicht
+  beteiligt. Fehlt Adresse oder Token, gibt es keinen Tunnel und keinen Link.
+
+Der Server lauscht in beiden Betriebsarten nur auf `127.0.0.1`; abgeholt wird allein von
+cloudflared auf demselben Rechner. Die frühere Betriebsart `lan` (Links auf die
+LAN-Adresse, kein Tunnel) gibt es nicht mehr: `migrateConfig()` macht aus einem
+gespeicherten `lan` ein `relay` mit `noticeVersion` 0, die Freigaben gehen also erst nach
+einem neuen „Okay“ ins Internet. Nicht wieder einführen, ohne dass der Besitzer es entscheidet.
 
 **Pfadfamilien** (`links.ts`): Dieselbe Freigabe ist unter `/s/<S>`, `/s/<S>/<F>`,
-`/f/<S>`, `/f/<S>/<F>`, `/_font/…` (LAN/Domain) und unter `/<T>`, `/<T>/<F>`, `/<T>/d`,
+`/f/<S>`, `/f/<S>/<F>`, `/_font/…` (direkt, `family: 'direct'`, für die eigene Domain) und unter `/<T>`, `/<T>/<F>`, `/<T>/d`,
 `/<T>/<F>/d`, `/<T>/_font/…` (Relay) erreichbar. Relay-Pfade bedient der Server nur für die
 eigene Geräte-ID (sonst 404), und Seiten einer Familie verlinken nur Pfade derselben Familie;
 der Vorschau-Cache hat die Familie im Schlüssel.
@@ -124,10 +132,11 @@ benannter Tunnel, `/impressum`) und die Zugangs-Sperre gibt es seit 1.4.0 nicht 
 src/main/             Electron-Hauptprozess (Node-Umgebung)
   index.ts            Fenster, Tray, IPC-Handler, Lifecycle, Teilen nach Bedarf, Betriebsarten
   brand.ts            Anzeigename und Logo für Main-Prozess und Freigabe-Seiten
-  sharing-policy.ts   Wann Server und Tunnel laufen, Link-Status, Tray-Tooltip (rein, getestet)
+  sharing-policy.ts   Wann Server und Tunnel laufen, Tunnel-Wahl und Hinweis-Version, Link-Status,
+                      Tray-Tooltip (rein, getestet)
   relay.ts            Relay-Client: IDs, Geheimnis (safeStorage), Anmeldung, Backoff,
                       Heartbeat, DEFAULT_RELAY_URL (rein, getestet)
-  links.ts            Pfadfamilien LAN/Domain und Relay, routeSharePath() (rein, getestet)
+  links.ts            Pfadfamilien direkt (Domain) und Relay, routeSharePath() (rein, getestet)
   update-mode.ts      Welche Update-Art zu diesem Build passt (rein, getestet)
   updater.ts          Updates über GitHub-Releases (electron-updater, lazy)
   server.ts           HTTP-Server: / /api/health, beide Pfadfamilien, Range,
@@ -143,7 +152,7 @@ src/main/             Electron-Hauptprozess (Node-Umgebung)
   tunnel-dns.ts       DNS-Startsignal: fragt die Nameserver von trycloudflare.com direkt, ob die
                       frische Tunnel-Adresse schon bekannt ist (rein, getestet)
   scanner.ts          Virenscan der Uploads (Windows Defender bzw. ClamAV), lokal, fail-open
-  config.ts           Persistente Config (userData), Defaults, Migrationen, LAN-Adresse
+  config.ts           Persistente Config (userData), Defaults, Migrationen
   platform.ts         Plattform-Weichen Windows/Linux
   context-menu.ts     Rechtsklick-Eintrag „Mit Foldwing teilen“ (HKCU-Registry / .desktop)
   capture.ts          Screenshot: Hotkey, Overlays je Monitor, Aktionsleiste

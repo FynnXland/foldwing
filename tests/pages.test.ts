@@ -1,13 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { sharePage, landingPage, bundlePage } from '../src/main/pages'
-import { lanLinks, relayLinks } from '../src/main/links'
+import { directLinks, relayLinks } from '../src/main/links'
 import { BUNDLE_MIME } from '../src/main/store'
 import type { ShareMeta } from '../src/main/store'
 import { APP_NAME } from '../src/main/brand'
 
-/** LAN-Pfadfamilie einer Freigabe (wie bisher /s/ und /f/). */
-const L = (m: ShareMeta) => lanLinks(m.id)
+/** Direkte Pfadfamilie einer Freigabe (/s/ und /f/, eigene Domain). */
+const L = (m: ShareMeta) => directLinks(m.id)
 
 test('sharePage/landingPage: niemals <script im Markup (CSP: script-src none)', () => {
   const meta: ShareMeta = {
@@ -133,7 +133,7 @@ test('bundlePage: Übersicht listet alle Dateien mit Ansicht- und Download-Link'
   // Video/Audio werden nie eingebettet
   assert.doesNotMatch(html, /<video|<audio/)
 
-  // Fußzeile im eigenen Netz ohne Links (kein Impressum mehr), Hinweiszeile wie auf der Einzelseite
+  // Fußzeile auf der eigenen Domain ohne Links (kein Impressum mehr), Hinweiszeile wie auf der Einzelseite
   assert.ok(html.includes(`<div class="foot">Geteilt mit ${APP_NAME}</div>`))
   assert.doesNotMatch(html, /impressum/i)
   assert.match(html, /class="hint"/)
@@ -257,7 +257,7 @@ test('sharePage über den Relay: nur Relay-Pfade, Schriften unter /<T>/_font, Re
   has(html, `href="/${T}/d" target="_blank"`)
   has(html, `url('/${T}/_font/Geist-Variable.woff2')`)
   has(html, `url('/${T}/_font/GeistMono-Variable.woff2')`)
-  assert.doesNotMatch(html, /"\/f\/|"\/s\/|'\/_font\//, 'keine LAN-Pfade auf einer Relay-Seite')
+  assert.doesNotMatch(html, /"\/f\/|"\/s\/|'\/_font\//, 'keine direkten Pfade auf einer Relay-Seite')
   has(html, '<a class="foot__link" href="/_/impressum">Impressum</a>')
   has(html, '<a class="foot__link" href="/_/datenschutz">Datenschutz</a>')
   has(html, `<a class="foot__link" href="/_/melden?l=${T}">Melden</a>`)
@@ -282,9 +282,9 @@ test('bundlePage über den Relay: Teildateien unter /<T>/<F> und /<T>/<F>/d', ()
 })
 
 test('landingPage: Schriften und Fußzeile folgen der Pfadfamilie', () => {
-  const lan = landingPage()
-  has(lan, `url('/_font/Geist-Variable.woff2')`)
-  has(lan, `<div class="foot">Geteilt mit ${APP_NAME}</div>`)
+  const direct = landingPage()
+  has(direct, `url('/_font/Geist-Variable.woff2')`)
+  has(direct, `<div class="foot">Geteilt mit ${APP_NAME}</div>`)
   const relay = landingPage('weg', relayLinks(DEVICE, 'AbCdEf1234'))
   has(relay, `url('/Dev12345AbCdEf1234/_font/Geist-Variable.woff2')`)
   has(relay, 'href="/_/melden?l=Dev12345AbCdEf1234"')

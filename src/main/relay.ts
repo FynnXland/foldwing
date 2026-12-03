@@ -287,7 +287,7 @@ const TEXTS = {
   offline: 'Gerade nicht erreichbar. Gleich kommt ein neuer Versuch.',
   unreachable: 'Dein Rechner ist von außen noch nicht erreichbar. Ein neuer Versuch läuft.',
   blocked:
-    'Dieses Gerät ist für foldwing.online gesperrt, deshalb gibt es gerade keine Internet-Links. Im eigenen Netzwerk kannst du weiter teilen.',
+    'Dieses Gerät ist für foldwing.online gesperrt, deshalb gibt es gerade keine Links darüber. Mit einer eigenen Domain kannst du weiter teilen.',
   taken: 'Die Anmeldung bei foldwing.online hat nicht geklappt.',
   invalid: 'foldwing.online hat die Anmeldung abgelehnt.'
 }

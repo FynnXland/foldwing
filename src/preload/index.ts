@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, IpcRendererEvent, webUtils } from 'electron'
 
-export type LinkMode = 'relay' | 'lan' | 'domain'
+export type LinkMode = 'relay' | 'domain'
 
 export type LinkState =
   | 'resting'
@@ -11,7 +11,7 @@ export type LinkState =
   | 'blocked'
   | 'error'
 
-/** Erreichbarkeit der Links – ein Zustand für alle drei Betriebsarten. */
+/** Erreichbarkeit der Links – ein Zustand für beide Betriebsarten. */
 export interface LinkStatus {
   mode: LinkMode
   state: LinkState
@@ -28,10 +28,11 @@ export interface LinksInfo {
   relayInfoUrl: string
   relayRulesUrl: string
   relayPrivacyUrl: string
-  /** Hinweis vor der ersten Relay-Anmeldung bestätigt? */
+  /** Hinweis vor der Relay-Anmeldung in der aktuellen Version bestätigt? */
   relayAccepted: boolean
   /** Geräte-ID beim Relay (für eine Rückfrage bei einer Sperre); null = noch keine. */
   deviceId: string | null
+  /** Adresse der Links; leer, solange die eigene Domain nicht eingerichtet ist. */
   effectiveBaseUrl: string
   status: LinkStatus
 }
@@ -86,7 +87,6 @@ export interface ServerInfo {
   port: number
   linkMode: LinkMode
   effectiveBaseUrl: string
-  lan: string | null
 }
 
 export type UpdateStatus =

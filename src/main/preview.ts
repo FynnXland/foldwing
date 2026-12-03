@@ -264,7 +264,7 @@ function capHtml(html: string, note: string): string | null {
 
 /**
  * `fileUrl` ist die Adresse der Rohdatei in der Pfadfamilie der anfragenden Seite
- * (links.ts): `/f/<id>` bzw. `/f/<id>/<fid>` im eigenen Netz, `/<T>/d` bzw.
+ * (links.ts): `/f/<id>` bzw. `/f/<id>/<fid>` auf der eigenen Domain, `/<T>/d` bzw.
  * `/<T>/<fid>/d` über den Relay. Die fertige Vorschau enthält diese Adresse –
  * deshalb hat der Vorschau-Cache im Server die Familie im Schlüssel.
  */

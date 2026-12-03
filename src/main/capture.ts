@@ -541,6 +541,14 @@ async function doUpload(): Promise<{ ok: boolean; url?: string; error?: string }
   if (!share) {
     return { ok: false, error: 'Der Screenshot ließ sich nicht teilen. Versuch es noch einmal.' }
   }
+  if (!share.url) {
+    // Eigene Domain gewählt, aber noch nicht fertig eingerichtet: kein Link.
+    deps.onShareAdded(share)
+    return {
+      ok: false,
+      error: 'Abgelegt, aber noch ohne Link: Richte unter Einstellungen → Links deine Domain fertig ein.'
+    }
+  }
   await clipboard.writeText(share.url).catch(() => undefined)
   deps.onShareAdded(share)
   notify('Link kopiert', 'Der Link zum Screenshot liegt in der Zwischenablage.')

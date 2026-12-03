@@ -28,8 +28,8 @@ changes them now and then, so if a label differs, follow Cloudflare's own guide
 Your files are still stored only on your PC. When someone opens a link, the download travels
 from your PC through the tunnel to Cloudflare and from there to the recipient, encrypted on
 both legs. The encryption ends at Cloudflare, though, so Cloudflare could technically see what
-passes through. If that is not acceptable for a file, share it in *Nur im eigenen Netzwerk*
-mode (Only in your own network).
+passes through. If that is not acceptable for a file, don't share it with Foldwing: no mode
+keeps links off Cloudflare.
 
 ## Setting it up
 
@@ -62,6 +62,9 @@ If you need the token again later: open the tunnel under *Networking → Tunnels
 - **The tunnel rests when nothing is shared.** One minute after the last share is gone,
   Foldwing stops the server and the tunnel, and the settings say *Ruht* (resting). Sharing
   something starts both again.
+- **Service URL: `localhost` or `127.0.0.1`.** Foldwing's server only listens on the PC itself,
+  not on its network address. A *Service URL* such as `http://192.168.1.20:8787` does not work;
+  use `http://localhost:8787`.
 - **Port 8787.** Foldwing listens on this port. If another program already uses it, Foldwing
   falls back to a random free port, and the tunnel can't reach it. Close the other program
   and restart Foldwing.

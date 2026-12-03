@@ -1027,8 +1027,7 @@ class Studio {
       running: true,
       port: this.server.port,
       linkMode: 'relay',
-      effectiveBaseUrl: RELAY_URL,
-      lan: null
+      effectiveBaseUrl: RELAY_URL
     }
     handle('server:info', () => serverInfo)
     handle('shell:openExternal', () => undefined) // nie den Systembrowser öffnen

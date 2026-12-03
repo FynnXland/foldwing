@@ -28,8 +28,8 @@ Foldwing works like WeTransfer, except that your files stay on your PC and are s
 there. Drop in one or more files and you get a link; whoever opens it sees a preview in the
 browser and downloads the original, bit for bit. Links work anywhere out of the box, with no
 account and nothing to set up: they run through a small public relay that passes pages on and
-sends downloads straight to your PC. If you'd rather keep everything in your own network, or
-use your own domain, that's one setting away. No subscription, no telemetry, and your links
+sends downloads straight to your PC. If you'd rather use your own domain, that's one setting
+away. No subscription, no telemetry, and your links
 stay online as long as Foldwing runs on your PC.
 
 > [!NOTE]
@@ -43,10 +43,8 @@ flowchart LR
     A["Drop files<br/>into Foldwing"] --> B["Virus scan<br/>on your PC"]
     B --> C{"Link mode"}
     C -->|"Internet, default"| D["foldwing.online<br/>relay + Quick Tunnel"]
-    C -->|"Own network"| E["Your PC's<br/>network address"]
     C -->|"Own domain"| G["Your domain<br/>through your tunnel"]
     D --> F["Preview in the browser,<br/>original download"]
-    E --> F
     G --> F
 ```
 
@@ -62,17 +60,21 @@ runs code, in a sealed-off frame. Details:
 
 ## Modes
 
-Choose the mode on the *Einstellungen* (Settings) tab → *Links*, or with *Ändern* (Change) in
-the status line above the drop zone.
+Foldwing uses the internet mode unless you change it. The own-domain mode sits under
+*Erweitert* (Advanced): open the *Einstellungen* (Settings) tab → *Links* → *Erweitert*, or use
+*Weg ändern* (Change the route) in the status line above the drop zone.
 
 | Mode | Links look like | What leaves your PC |
 |---|---|---|
 | **Internet** (default): *Über das Internet* (Over the internet) | `https://foldwing.online/<id>`, open anywhere | Your PC's tunnel address and an ID go to the relay. Pages pass through the relay; files go through the Quick Tunnel straight to the recipient. Cloudflare carries both. |
-| **Own network**: *Nur im eigenen Netzwerk* (Only in your own network) | `http://192.168.1.20:8787/s/<id>`, open on devices in the same network | Nothing goes to outside services. |
 | **Own domain**: *Über deine eigene Domain* (Over your own domain, [guide](docs/cloudflare-tunnel.md)) | `https://share.example.com/s/<id>`, open anywhere | Downloads travel through your own Cloudflare Tunnel. The relay isn't involved. Needs a free Cloudflare account and a domain on it. |
 
 Switching the mode changes the link of every share. Links you sent earlier stop working until
 you switch back.
+
+Earlier versions had a third mode that kept links inside your own network. It is gone. If
+you used it, Foldwing switches you to the internet mode and shows the note about the relay
+again; nothing goes to the internet before you confirm it.
 
 ## Features
 
@@ -166,16 +168,14 @@ Foldwing keeps a full copy of every shared file, so you need disk space for your
 
 Start Foldwing and drop a file into the window. The first time, a note explains that internet
 links run through `foldwing.online` and links to the relay's rules and privacy notice. Choose
-*Okay, Link erstellen* (Okay, create link), or *Nur im eigenen Netzwerk teilen* (Share only in
-your own network) to stay offline. A card with the link appears a few seconds later, once the
+*Okay, Link erstellen* (Okay, create link), or *Nicht jetzt* (Not now) to decide later; the
+link waits until you confirm. A card with the link appears a few seconds later, once the
 tunnel is up; *Link kopieren* (Copy link) puts it on the clipboard.
 
 On its first start the installed app also adds *Mit Foldwing teilen* to the right-click menu
 and from then on starts with your system, quietly in the notification area. You can turn that
 off under *Einstellungen* → *App* → *Mit Windows starten* (Start with Windows; on
-Linux *Beim Anmelden starten*). In *Nur im eigenen Netzwerk* mode, Windows may ask whether to
-let Foldwing communicate on networks the first time you share something: allow private
-networks.
+Linux *Beim Anmelden starten*).
 
 ## Linux
 
@@ -247,8 +247,8 @@ share or it expires. Foldwing goes online in these cases:
 The relay stores per device only the device ID, the hash of the secret, the current tunnel
 address, whether it is online and when it was first and last seen. It deletes devices that
 haven't been seen for 30 days and keeps no IP addresses, file names or logs
-([docs/relay.md](docs/relay.md)). In *Nur im eigenen Netzwerk* mode, nothing goes to the relay
-or to Cloudflare.
+([docs/relay.md](docs/relay.md)). With your own domain, nothing goes to the relay; Cloudflare
+carries your tunnel.
 
 | Where (Windows) | What |
 |---|---|
@@ -269,10 +269,8 @@ data. To remove everything, also delete `%APPDATA%\foldwing`,
 |---|---|
 | **Recipients see *Der Rechner, auf dem diese Datei liegt, ist gerade nicht online.*** (The computer that has this file isn't online right now.) | Links only work while Foldwing runs and your PC is awake and online. Right after you share something, the tunnel needs a few seconds. Closing the window is fine; *Beenden* in the notification area takes the links offline. |
 | **The status stays at *Wartet auf dich*** (Waiting for you) | The note about internet links is still open. Open Foldwing's window and confirm it. |
-| **The status says the device is blocked** | The relay has blocked this device after a report. You can keep sharing in your own network. If you think it's a mistake, write to the contact address on [foldwing.online/_/](https://foldwing.online/_/) and name the device ID shown in the app. |
+| **The status says the device is blocked** | The relay has blocked this device after a report. You can still share over your own domain. If you think it's a mistake, write to the contact address on [foldwing.online/_/](https://foldwing.online/_/) and name the device ID shown in the app. |
 | **Links stopped working after a change** | Switching the mode under Settings → *Links* changes every link. Send the new link, or switch back. |
-| **Others in your network can't open a link** (*Nur im eigenen Netzwerk*) | If you declined Windows' question when you first shared something, allow Foldwing for private networks under *Windows Security → Firewall & network protection → Allow an app through firewall*. Guest Wi-Fi networks often keep devices apart. |
-| **Network links show the wrong address** (VPN, Hyper-V or WSL) | Foldwing takes the first IPv4 address of your PC that isn't internal, and that can belong to a virtual network adapter. Disconnect the VPN, or use *Internet* mode. |
 | **<kbd>Print Screen</kbd> opens the Snipping Tool** | Windows takes the key for itself. Turn off *Use the Print screen key to open screen capture* in the Windows settings (*Accessibility → Keyboard*; on some versions *Bluetooth & devices → Keyboard*), or pick another key under Settings → *Screenshots* → *Tastenkürzel* (Shortcut). |
 | **The settings say *Ruht*** (resting) | Not an error. Nothing is shared, so the server and the tunnel are off. They start by themselves as soon as you share something. |
 | **A link takes a while to appear** | The virus scanner checks every file first, and big files take longer. A scan that doesn't finish within 5 minutes is skipped. You can turn the scan off under *Einstellungen* → *Freigaben* → *Dateien auf Schadsoftware prüfen* (Scan files for malware). |

@@ -1,9 +1,8 @@
 import { promises as fsp } from 'fs'
 import { join } from 'path'
-import { networkInterfaces } from 'os'
 
-/** Wie Links entstehen: über den Relay, nur im eigenen Netz oder über die eigene Domain. */
-export type LinkMode = 'relay' | 'lan' | 'domain'
+/** Wie Links entstehen: über den Relay oder über die eigene Domain. */
+export type LinkMode = 'relay' | 'domain'
 
 export interface TunnelConfig {
   /** Tunnel-Token aus dem Cloudflare-Dashboard – nur im Modus 'domain'. */
@@ -18,10 +17,11 @@ export interface RelayConfig {
   /** Geheimnis zur Geräte-ID, per safeStorage verschlüsselt (siehe relay.ts). */
   secretEnc: string
   /**
-   * Den Hinweis vor der ersten Anmeldung beim Relay hat die Person mit „Okay“
-   * bestätigt. Vorher meldet sich die App nicht an.
+   * Version des Hinweises vor der Anmeldung beim Relay, die die Person zuletzt mit
+   * „Okay“ bestätigt hat (0 = keine). Bestätigt gilt nur, wenn sie mindestens
+   * RELAY_NOTICE_VERSION (sharing-policy.ts) ist; vorher meldet sich die App nicht an.
    */
-  noticeAccepted: boolean
+  noticeVersion: number
 }
 
 export interface UpdatesConfig {
@@ -84,7 +84,7 @@ export const CONFIG_VERSION = 3
 export const DEFAULTS: AppConfig = {
   port: 8787,
   linkMode: 'relay',
-  relay: { deviceId: '', secretEnc: '', noticeAccepted: false },
+  relay: { deviceId: '', secretEnc: '', noticeVersion: 0 },
   tunnel: { token: '', cloudflaredPath: '' },
   publicBaseUrl: '',
   updates: { auto: true },
@@ -111,7 +111,8 @@ export const DEFAULTS: AppConfig = {
  * `license` den Zugangs-Token der früheren Zugangs-Sperre, `deviceId` deren
  * Geräte-Kennung; `serverInBackground` und `contextMenuPath` braucht niemand mehr.
  * Seit 1.4.0 entfallen Team-Modus (`teamName`) und benannter Tunnel
- * (`tunnel.mode`, `tunnel.name`, `tunnel.enabled`).
+ * (`tunnel.mode`, `tunnel.name`, `tunnel.enabled`). `relay.noticeAccepted` ist
+ * in `relay.noticeVersion` aufgegangen (siehe migrateConfig).
  */
 export const RETIRED_KEYS = [
   'provisioning',
@@ -125,7 +126,8 @@ export const RETIRED_KEYS = [
   'teamName',
   'tunnel.mode',
   'tunnel.name',
-  'tunnel.enabled'
+  'tunnel.enabled',
+  'relay.noticeAccepted'
 ] as const
 
 type Obj = Record<string, unknown>
@@ -172,8 +174,22 @@ export function migrateConfig(parsed: unknown): { config: AppConfig; changed: bo
     }
   } else {
     const m = p['linkMode']
-    linkMode = m === 'lan' || m === 'domain' || m === 'relay' ? m : D.linkMode
+    linkMode = m === 'domain' || m === 'relay' ? m : D.linkMode
   }
+  // Die Betriebsart „nur im eigenen Netzwerk“ gibt es nicht mehr. Wer sie hatte,
+  // teilt jetzt über den Relay, hat dessen Hinweis aber nie bestätigt: Seine
+  // Freigaben gehen erst nach einem neuen „Okay“ ins Internet.
+  const fromLan = version >= 3 && p['linkMode'] === 'lan'
+
+  // Hinweis-Version: gespeicherte Zahl, sonst das alte Häkchen als Version 1.
+  const storedNotice = r['noticeVersion']
+  let noticeVersion =
+    typeof storedNotice === 'number' && Number.isInteger(storedNotice) && storedNotice >= 0
+      ? storedNotice
+      : r['noticeAccepted'] === true
+        ? 1
+        : 0
+  if (fromLan) noticeVersion = 0
 
   const deviceId = str(r['deviceId'], '')
   const config: AppConfig = {
@@ -182,7 +198,7 @@ export function migrateConfig(parsed: unknown): { config: AppConfig; changed: bo
     relay: {
       deviceId: /^[A-Za-z0-9]{8}$/.test(deviceId) ? deviceId : '',
       secretEnc: str(r['secretEnc'], ''),
-      noticeAccepted: bool(r['noticeAccepted'], D.relay.noticeAccepted)
+      noticeVersion
     },
     tunnel: { token, cloudflaredPath: str(t['cloudflaredPath'], D.tunnel.cloudflaredPath) },
     publicBaseUrl,
@@ -284,34 +300,4 @@ export class ConfigStore {
     await fsp.rename(tmp, this.path)
     return this.cache
   }
-}
-
-/** Netzwerkkarten, die selten das echte Heimnetz sind (Hyper-V/WSL, VMs, VPNs). */
-const VIRTUAL_IFACE = /vethernet|wsl|hyper-v|virtualbox|vmware|vbox|docker|tailscale|zerotier|wireguard|vpn|loopback/i
-
-/**
- * Beste IPv4-Adresse fürs eigene Netz – rein, damit testbar. Private Adressen
- * (192.168/16, 10/8, 172.16/12) auf echten Karten zuerst, dann private auf
- * virtuellen, dann der Rest. Link-lokale 169.254.x.x (kein DHCP) taugen nie.
- */
-export function pickLanAddress(
-  ifaces: Record<string, { family: string | number; address: string; internal: boolean }[] | undefined>
-): string | null {
-  const isPrivate = (a: string): boolean =>
-    /^192\.168\./.test(a) || /^10\./.test(a) || /^172\.(1[6-9]|2\d|3[01])\./.test(a)
-  let best: { rank: number; address: string } | null = null
-  for (const name of Object.keys(ifaces)) {
-    for (const net of ifaces[name] ?? []) {
-      const v4 = net.family === 'IPv4' || net.family === 4
-      if (!v4 || net.internal || /^169\.254\./.test(net.address)) continue
-      const rank = (isPrivate(net.address) ? 0 : 2) + (VIRTUAL_IFACE.test(name) ? 1 : 0)
-      if (!best || rank < best.rank) best = { rank, address: net.address }
-    }
-  }
-  return best?.address ?? null
-}
-
-/** IPv4-Adresse für einen brauchbaren LAN-Link. */
-export function detectLanAddress(): string | null {
-  return pickLanAddress(networkInterfaces())
 }

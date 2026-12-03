@@ -56,8 +56,8 @@ function trimPreviewCache(keep: string): void {
  *
  * `key` ist `"<familie>|<id>"` bzw. `"<familie>|<id>/<fid>"`. Die Teildatei-Trennung
  * verhindert, dass die zweite Datei einer Sammlung die Vorschau der ersten bekommt;
- * die Pfadfamilie (lan bzw. relay:<T>), dass eine über den Relay abgerufene Seite
- * Datei-URLs der LAN-Familie enthält (und umgekehrt).
+ * die Pfadfamilie (direct bzw. relay:<T>), dass eine über den Relay abgerufene Seite
+ * Datei-URLs der direkten Familie enthält (und umgekehrt).
  */
 async function cachedPreview(
   key: string,
@@ -127,17 +127,17 @@ export function clearPreviewCache(): void {
  * verlustfrei abgespielt und durchgespult werden können.
  *
  * Alle Ressourcen der Freigabe-Seite werden als absolute Pfade der anfragenden
- * Pfadfamilie referenziert (links.ts): `/f/<id>` im eigenen Netz und auf der
- * eigenen Domain, `/<T>/d` über den Relay.
+ * Pfadfamilie referenziert (links.ts): `/f/<id>` auf der eigenen Domain (und
+ * lokal), `/<T>/d` über den Relay.
  *
- * `host` begrenzt, wo der Server lauscht: im Relay-Modus nur 127.0.0.1 (dort
- * holt cloudflared ab), sonst alle Schnittstellen (LAN-Links).
+ * `host` begrenzt, wo der Server lauscht; ohne Angabe nur 127.0.0.1. Die App
+ * lässt in beiden Betriebsarten nur cloudflared auf diesem Rechner abholen.
  */
 export function startServer(
   store: ShareStore,
   desiredPort: number,
   hooks: ServerHooks,
-  host?: string
+  host = '127.0.0.1'
 ): Promise<ServerHandle> {
   const server = createServer((req, res) => handle(req, res, store, hooks))
 
@@ -510,7 +510,7 @@ function sendJson(res: ServerResponse, code: number, body: unknown): void {
  */
 const TUNNEL_SRC = 'https://*.trycloudflare.com'
 
-function sendHtml(res: ServerResponse, code: number, html: string, family: 'lan' | 'relay' = 'lan'): void {
+function sendHtml(res: ServerResponse, code: number, html: string, family: 'direct' | 'relay' = 'direct'): void {
   const extra = family === 'relay' ? ` ${TUNNEL_SRC}` : ''
   res.writeHead(code, {
     'Content-Type': 'text/html; charset=utf-8',

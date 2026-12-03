@@ -26,7 +26,6 @@ flowchart LR
         SRV --> STORE
         CFD --> SRV
     end
-    LAN["Browser in<br/>your network"] -->|"lan mode"| SRV
     RELAY["Relay<br/>foldwing.online"] -->|"pages"| CFD
     WEB["Browser<br/>anywhere"] -->|"relay mode"| RELAY
     WEB -->|"files, domain mode"| CFD
@@ -34,17 +33,26 @@ flowchart LR
 
 Uploads only ever come from the app itself: the window, the right-click entry and screenshots.
 The server has no upload endpoint; it only reads what the store holds, and it only runs when
-needed (see *Sharing on demand*). Recipients reach it in one of three ways, chosen by
-`linkMode`:
+needed (see *Sharing on demand*). Recipients reach it in one of two ways, chosen by
+`linkMode`. In both, the server listens on `127.0.0.1` only; the only thing that fetches from it
+is `cloudflared` on the same PC:
 
 | `linkMode` | Link | Server listens on | Tunnel |
 |---|---|---|---|
 | `relay` (default) | `https://foldwing.online/<T>` | `127.0.0.1` | Quick Tunnel, no account |
-| `lan` | `http://<LAN IP>:<port>/s/<S>` | all interfaces | none |
-| `domain` | `<publicBaseUrl>/s/<S>` | all interfaces | your own tunnel by token |
+| `domain` | `<publicBaseUrl>/s/<S>` | `127.0.0.1` | your own tunnel by token |
 
 `T` is the device ID (8 characters) plus the share ID `S` (10 characters). The relay itself is
 described in [relay.md](relay.md).
+
+In domain mode, the tunnel's *Service URL* must point at `http://localhost:<port>` (or
+`http://127.0.0.1:<port>`), not at the PC's network address. If the domain is not fully set up
+(address or token missing), there is no tunnel and no link; the app says so instead of
+falling back to a local address.
+
+A third mode, `lan` (links to the PC's own network address, no tunnel), existed until it was
+removed. A stored `lan` becomes `relay` on load, and the relay note counts as not yet
+confirmed (see *Relay client*).
 
 ## From file to link
 
@@ -66,9 +74,9 @@ described in [relay.md](relay.md).
    systems without a scanner). The files of a collection are scanned one after another, and
    one finding rejects the whole collection.
 4. **Link.** `shareUrl()` in `index.ts` builds the link for the current mode:
-   `relayShareUrl()` from `relay.ts` in relay mode, otherwise `publicBaseUrl` (domain mode) or
-   `http://<first non-internal IPv4>:<port>` (`detectLanAddress()` in `config.ts`). Switching
-   the mode recomputes the links of all shares.
+   `relayShareUrl()` from `relay.ts` in relay mode, `publicBaseUrl` + `/s/<S>` in domain mode
+   (empty, so no link, while address or token is missing). Switching the mode recomputes the
+   links of all shares.
 
 The right-click entry starts Foldwing with `--fs-share <path>`; a running instance receives
 it through the `second-instance` event, a starting one queues it until it is ready. Both paths
@@ -79,11 +87,11 @@ activity for ten minutes, for example after the window crashed.
 ## Path families (`links.ts`)
 
 The same share is reachable under two path families. `routeSharePath()` parses a request path
-into page, raw data or font, and the `ShareLinks` builders (`lanLinks()`, `relayLinks()`)
+into page, raw data or font, and the `ShareLinks` builders (`directLinks()`, `relayLinks()`)
 produce the URLs a page links to. A page fetched through a relay path must only link relay
 paths, otherwise images, downloads and fonts would point nowhere for the recipient.
 
-| LAN and domain | Relay | Answer |
+| Direct (own domain) | Relay | Answer |
 |---|---|---|
 | `/s/<S>` | `/<T>` | Share page of a single file, or the overview of a collection |
 | `/s/<S>/<F>` | `/<T>/<F>` | Page of one file of a collection |
@@ -160,7 +168,7 @@ pages, kept apart from them:
   decoders, data only from its own server and `https://*.trycloudflare.com`. Because the
   origin is opaque, every request is a CORS request: viewer files, raw files and the relay's
   raw redirects send `Access-Control-Allow-Origin: *`.
-- **Where the code comes from.** In LAN and domain mode the app serves `resources/viewer`. In
+- **Where the code comes from.** In domain mode the app serves `resources/viewer`. In
   relay mode the relay serves the same build as Workers Static Assets from
   `worker/relay/public/_/3d/` with headers from `public/_headers`; the tunnel never supplies
   script, so a foreign server behind a tunnel can't run code on the relay's domain.
@@ -245,8 +253,13 @@ The relay base is the constant `DEFAULT_RELAY_URL` (`https://foldwing.online`); 
 and development, `FOLDWING_RELAY_URL` overrides it. The device ID and the secret are created
 on first use and stored in the configuration; the secret is encrypted with `safeStorage`
 (`encodeSecret()`), or base64 with a `b64:` marker where no keyring is available. The app
-registers only after the first-use note (`RelayNotice.tsx`) has been confirmed
-(`relay.noticeAccepted`).
+registers only after the note (`RelayNotice.tsx`) has been confirmed in its current version:
+`relay.noticeVersion` must be at least `RELAY_NOTICE_VERSION` (`sharing-policy.ts`, currently
+1), and `chooseTunnel()` returns no tunnel for relay mode otherwise, so nothing becomes
+reachable from the internet without the *Okay*. Raising the constant asks everyone once more.
+Configurations from before the version field carry a boolean `noticeAccepted`, which migrates to
+version 1 and therefore counts as unconfirmed; a configuration that used the removed `lan` mode
+is set to 0 explicitly.
 
 ## Cloudflare Tunnel (`tunnel.ts`)
 
@@ -349,14 +362,14 @@ in the settings), copies for editing in `%TEMP%\Foldwing`, and on Windows
 `%LOCALAPPDATA%\foldwing-updater` for the installer copy and downloaded updates.
 `config.ts` writes the configuration atomically (temporary file, then rename), migrates old
 files (`migrateConfig()`: a former team member becomes `relay`, token plus domain becomes
-`domain`, everything else `relay`) and drops retired keys (`RETIRED_KEYS`, such as `teamName`,
-`license`, `tunnel.mode`).
+`domain`, everything else `relay`; `lan` becomes `relay` with `noticeVersion` 0) and drops
+retired keys (`RETIRED_KEYS`, such as `teamName`, `license`, `tunnel.mode`).
 
 | Key | Default | Meaning |
 |---|---|---|
 | `port` | `8787` | Server port; if it is taken, the system picks a free one |
-| `linkMode` | `relay` | `relay`, `lan` or `domain` |
-| `relay` | empty | `deviceId`, `secretEnc` (encrypted secret), `noticeAccepted` |
+| `linkMode` | `relay` | `relay` or `domain` (a stored `lan` becomes `relay`) |
+| `relay` | empty | `deviceId`, `secretEnc` (encrypted secret), `noticeVersion` (last confirmed note, 0 = none) |
 | `tunnel` | empty | `token` (plain text) and `cloudflaredPath`, domain mode only |
 | `publicBaseUrl` | empty | Base of copied links in domain mode |
 | `updates` | `{ auto: true }` | *Automatisch nach Updates suchen* |

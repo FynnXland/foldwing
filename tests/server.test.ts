@@ -542,7 +542,7 @@ test('Relay: /<T> liefert die Seite mit Relay-Links, /<T>/d die bit-identische D
     const html = page.body.toString('utf-8')
     assert.ok(html.includes(`href="/${T}/d?dl=1"`), 'Download-Link in Relay-Familie')
     assert.ok(html.includes(`url('/${T}/_font/Geist-Variable.woff2')`), 'Schriften in Relay-Familie')
-    assert.ok(!html.includes('"/f/') && !html.includes('"/s/'), 'keine LAN-Pfade')
+    assert.ok(!html.includes('"/f/') && !html.includes('"/s/'), 'keine direkten Pfade')
     assert.ok(html.includes(`href="/_/melden?l=${T}"`))
     const csp = String(page.headers['content-security-policy'])
     assert.match(csp, /script-src 'none'/)
@@ -613,21 +613,21 @@ test('Relay: Sammlung unter /<T>, /<T>/<F> und /<T>/<F>/d', async () => {
   })
 })
 
-test('Relay: Vorschau-Cache trennt die Pfadfamilien (Seite über LAN und Relay)', async () => {
+test('Relay: Vorschau-Cache trennt die Pfadfamilien (Seite direkt und über Relay)', async () => {
   await withServer(async (handle, store) => {
     const id = store.begin('foto.png', 'image/png')
     await store.write(id, Buffer.from('fake'))
     await store.finalize(id)
     const T = DEVICE + id
-    // Erst LAN abrufen (füllt den Cache), dann Relay: die Relay-Seite darf nicht
-    // die zwischengespeicherte LAN-Vorschau mit /f/<id> bekommen – und umgekehrt.
-    const lan = (await request(handle.port, `/s/${id}`)).body.toString('utf-8')
+    // Erst direkt abrufen (füllt den Cache), dann Relay: die Relay-Seite darf nicht
+    // die zwischengespeicherte direkte Vorschau mit /f/<id> bekommen – und umgekehrt.
+    const direct = (await request(handle.port, `/s/${id}`)).body.toString('utf-8')
     const relay = (await request(handle.port, `/${T}`)).body.toString('utf-8')
-    const lan2 = (await request(handle.port, `/s/${id}`)).body.toString('utf-8')
-    assert.ok(lan.includes(`<img src="/f/${id}"`))
+    const direct2 = (await request(handle.port, `/s/${id}`)).body.toString('utf-8')
+    assert.ok(direct.includes(`<img src="/f/${id}"`))
     assert.ok(relay.includes(`<img src="/${T}/d"`))
     assert.ok(!relay.includes(`/f/${id}`))
-    assert.equal(lan2, lan)
+    assert.equal(direct2, direct)
   })
 })
 
@@ -656,7 +656,7 @@ test('Relay: fremde Geräte-ID, fehlende Geräte-ID und falsche Formen -> 404', 
       await store.write(id, Buffer.from('x'))
       await store.finalize(id)
       assert.equal((await request(handle.port, `/${DEVICE}${id}`)).status, 404)
-      // Die LAN-Familie geht trotzdem.
+      // Die direkte Familie geht trotzdem.
       assert.equal((await request(handle.port, `/s/${id}`)).status, 200)
     },
     { deviceId: () => null }
@@ -672,10 +672,18 @@ test('Relay: unbekannte Freigabe -> 404-Seite mit Relay-Schriften', async () => 
   })
 })
 
-test('startServer mit host 127.0.0.1 lauscht nur lokal', async () => {
+test('startServer lauscht ohne Angabe und mit host 127.0.0.1 nur lokal', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'foldwing-server-host-'))
   const store = new ShareStore(dir)
   await store.init()
+  const plain = await startServer(store, 0, makeHooks())
+  try {
+    const a = plain.server.address()
+    assert.ok(a && typeof a === 'object')
+    assert.equal(a.address, '127.0.0.1', 'ohne host nie alle Schnittstellen')
+  } finally {
+    await plain.close()
+  }
   const handle = await startServer(store, 0, makeHooks(), '127.0.0.1')
   try {
     const addr = handle.server.address()

@@ -27,7 +27,6 @@ export interface ServerInfo {
   port: number
   linkMode: LinkMode
   effectiveBaseUrl: string
-  lan: string | null
 }
 
 export type UpdateStatus =
@@ -44,7 +43,7 @@ export type UpdateStatus =
   | { state: 'disabled' }
 
 // Spiegel der Typen aus src/preload/index.ts (der Renderer kennt die Brücke nur über window.foldwing).
-export type LinkMode = 'relay' | 'lan' | 'domain'
+export type LinkMode = 'relay' | 'domain'
 
 export type LinkState =
   | 'resting'

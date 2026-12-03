@@ -4,18 +4,18 @@ interface Props {
   rulesUrl: string
   privacyUrl: string
   onAccept: () => Promise<void> | void
-  onLanOnly: () => Promise<void> | void
-  /** Esc: Dialog schließen, ohne zu entscheiden. Der Link wartet weiter. */
+  /** „Nicht jetzt“ oder Esc: Dialog schließen, ohne zu entscheiden. Der Link wartet weiter. */
   onLater: () => void
 }
 
 /**
- * Hinweis vor der ersten Anmeldung beim Relay. Erst „Okay, Link erstellen“ lässt
- * die App sich anmelden; bis dahin wartet der Link. Kein Häkchen, kein
+ * Hinweis vor der Anmeldung beim Relay (Version: RELAY_NOTICE_VERSION in
+ * src/main/sharing-policy.ts). Erst „Okay, Link erstellen“ lässt die App sich
+ * anmelden; bis dahin wartet der Link. Kein Häkchen, kein
  * Kleingedrucktes. Der Text ist rechtlich abgestimmt
  * (privat/recht/texte-fuer-app-und-worker.md, Abschnitt 3) und bleibt wörtlich.
  */
-export function RelayNotice({ rulesUrl, privacyUrl, onAccept, onLanOnly, onLater }: Props): JSX.Element {
+export function RelayNotice({ rulesUrl, privacyUrl, onAccept, onLater }: Props): JSX.Element {
   const [busy, setBusy] = useState(false)
   const okRef = useRef<HTMLButtonElement>(null)
   const boxRef = useRef<HTMLDivElement>(null)
@@ -91,8 +91,8 @@ export function RelayNotice({ rulesUrl, privacyUrl, onAccept, onLanOnly, onLater
           </a>
         </p>
         <div className="modal__actions">
-          <button className="btn" onClick={run(onLanOnly)} disabled={busy}>
-            Nur im eigenen Netzwerk teilen
+          <button className="btn" onClick={onLater} disabled={busy}>
+            Nicht jetzt
           </button>
           <button ref={okRef} className="btn btn--primary" onClick={run(onAccept)} disabled={busy}>
             Okay, Link erstellen

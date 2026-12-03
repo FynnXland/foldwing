@@ -137,7 +137,40 @@ export function hotkeyLabel(accelerator: string, platform: string): string {
 
 // ---- Zustand der Links -----------------------------------------------------
 
-export type LinkMode = 'relay' | 'lan' | 'domain'
+export type LinkMode = 'relay' | 'domain'
+
+/**
+ * Aktuelle Version des Hinweises vor der Anmeldung beim Relay (RelayNotice.tsx).
+ * Ändert sich, was der Hinweis zusagt, wird sie erhöht – dann fragt die App jeden
+ * einmal neu. 1: der Hinweis aus 1.4 (das alte Häkchen `noticeAccepted`). Nur
+ * erhöhen, wenn sich die Zusage wirklich ändert, nicht für Umformulierungen.
+ */
+export const RELAY_NOTICE_VERSION = 1
+
+/** Gilt der Hinweis als bestätigt? Nur, wenn die gespeicherte Version aktuell ist. */
+export function relayNoticeAccepted(noticeVersion: number): boolean {
+  return Number.isFinite(noticeVersion) && noticeVersion >= RELAY_NOTICE_VERSION
+}
+
+export interface TunnelChoiceInput {
+  mode: LinkMode
+  /** relay.noticeVersion aus der Config. */
+  noticeVersion: number
+  /** Modus 'domain': Adresse und Tunnel-Token eingetragen? */
+  domainReady: boolean
+}
+
+/**
+ * Welcher Tunnel passt zur Betriebsart? 'quick' = Quick Tunnel mit Anmeldung beim
+ * Relay, 'token' = eigener Tunnel der Domain, null = keiner. Ohne bestätigten
+ * Hinweis gibt es im Relay-Modus nie einen Tunnel – so wird keine Freigabe ohne
+ * „Okay“ aus dem Internet erreichbar.
+ */
+export function chooseTunnel(i: TunnelChoiceInput): 'quick' | 'token' | null {
+  if (i.mode === 'relay') return relayNoticeAccepted(i.noticeVersion) ? 'quick' : null
+  if (i.mode === 'domain' && i.domainReady) return 'token'
+  return null
+}
 
 /** Was die Oberfläche über die Erreichbarkeit der Links sagt. */
 export type LinkState =
@@ -166,8 +199,6 @@ export interface LinkStatusInput {
   relay: { state: 'idle' | 'connecting' | 'online' | 'offline' | 'blocked' | 'error'; text: string }
   /** Modus 'domain': Tunnel-Token und Adresse eingetragen? */
   domainReady: boolean
-  /** Modus 'lan': gefundene LAN-Adresse. */
-  lanAddress: string | null
   /** Modus 'relay': Hinweis vor der ersten Anmeldung bestätigt? */
   relayAccepted: boolean
 }
@@ -175,7 +206,7 @@ export interface LinkStatusInput {
 const RESTING = 'Ruht, bis du etwas teilst.'
 const CONNECTING = 'Verbindet … Das dauert meist ein paar Sekunden.'
 
-/** Ein Zustand für alle drei Betriebsarten – rein, damit testbar. */
+/** Ein Zustand für beide Betriebsarten – rein, damit testbar. */
 export function describeLinkStatus(i: LinkStatusInput): LinkStatus {
   const out = (state: LinkState, text: string): LinkStatus => ({ mode: i.mode, state, text })
 
@@ -186,12 +217,6 @@ export function describeLinkStatus(i: LinkStatusInput): LinkStatus {
 
   if (i.mode === 'relay' && !i.relayAccepted) {
     return out('waiting', 'Wartet auf dich: Bestätige kurz den Hinweis zum Internet-Link.')
-  }
-
-  if (i.mode === 'lan') {
-    return i.lanAddress
-      ? out('online', 'Im eigenen Netzwerk erreichbar.')
-      : out('offline', 'Kein Netzwerk gefunden. Die Links gehen gerade nur auf diesem Rechner.')
   }
 
   if (!i.tunnel.cloudflaredFound && i.tunnel.status === 'error') {

@@ -169,11 +169,6 @@ export default function App(): JSX.Element {
     handleLinksChanged(await window.foldwing.linksAcceptRelay())
   }, [handleLinksChanged])
 
-  const relayLanOnly = useCallback(async () => {
-    handleLinksChanged(await window.foldwing.linksSet({ mode: 'lan' }))
-    await refreshServer()
-  }, [handleLinksChanged, refreshServer])
-
   const patch = useCallback((id: string, p: Partial<ShareItem>) => {
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...p } : it)))
   }, [])
@@ -415,7 +410,7 @@ export default function App(): JSX.Element {
             onInstall={() => window.foldwing.updateInstall()}
           />
           {/* Im Ruhezustand (nichts geteilt, Server aus) gibt es nichts zu melden. */}
-          {linkStatus && linkStatus.mode !== 'lan' && server?.running && (
+          {linkStatus && server?.running && (
             <TunnelBanner
               status={linkStatus}
               onOpenSettings={() => setView('settings')}
@@ -461,7 +456,6 @@ export default function App(): JSX.Element {
           rulesUrl={links.relayRulesUrl}
           privacyUrl={links.relayPrivacyUrl}
           onAccept={acceptRelay}
-          onLanOnly={relayLanOnly}
           onLater={() => setNoticeHidden(true)}
         />
       )}

@@ -1,14 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { lanLinks, relayLinks, routeSharePath, normalizeBaseUrl } from '../src/main/links'
+import { directLinks, relayLinks, routeSharePath, normalizeBaseUrl } from '../src/main/links'
 
 const D = 'Ab3dEf7h'
 const S = 'Q1w2E3r4T5'
 const T = D + S
 
-test('lanLinks: die bisherigen /s/- und /f/-Pfade', () => {
-  const l = lanLinks(S)
-  assert.equal(l.family, 'lan')
+test('directLinks: die /s/- und /f/-Pfade (eigene Domain)', () => {
+  const l = directLinks(S)
+  assert.equal(l.family, 'direct')
   assert.equal(l.page(), `/s/${S}`)
   assert.equal(l.page('abc123'), `/s/${S}/abc123`)
   assert.equal(l.raw(), `/f/${S}`)
@@ -26,15 +26,15 @@ test('relayLinks: /<T>, /<T>/<F>, /<T>/d, /<T>/<F>/d, /<T>/_font', () => {
   assert.equal(l.raw('abc123'), `/${T}/abc123/d`)
   assert.equal(l.fontBase, `/${T}/_font`)
   assert.equal(l.token, T)
-  assert.notEqual(l.cacheKey, lanLinks(S).cacheKey, 'Cache-Schlüssel trennt die Familien')
+  assert.notEqual(l.cacheKey, directLinks(S).cacheKey, 'Cache-Schlüssel trennt die Familien')
 })
 
 test('Link-Builder lassen nur base62 durch (manipulierte Metadaten)', () => {
-  assert.equal(lanLinks('ab"><x').page(), '/s/abx')
+  assert.equal(directLinks('ab"><x').page(), '/s/abx')
   assert.equal(relayLinks(D, S).page('"/../'), `/${T}/`)
 })
 
-test('routeSharePath: LAN-Familie', () => {
+test('routeSharePath: direkte Familie', () => {
   assert.deepEqual(
     (({ kind, shareId, fid }) => ({ kind, shareId, fid }))(routeSharePath(`/s/${S}`, D) as never),
     { kind: 'page', shareId: S, fid: undefined }
@@ -42,7 +42,7 @@ test('routeSharePath: LAN-Familie', () => {
   const r = routeSharePath(`/f/${S}/abc123`, null)
   assert.ok(r && r.kind === 'raw')
   assert.equal(r.fid, 'abc123')
-  assert.equal(r.links.family, 'lan')
+  assert.equal(r.links.family, 'direct')
   assert.deepEqual(routeSharePath('/_font/Geist-Variable.woff2', null), { kind: 'font', font: 'Geist-Variable' })
   assert.equal(routeSharePath('/_font/evil.woff2', null), null)
   assert.equal(routeSharePath('/s/a-b', D), null)

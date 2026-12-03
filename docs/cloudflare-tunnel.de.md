@@ -27,8 +27,8 @@ benennt sie ab und zu um; weicht etwas ab, hilft Cloudflares eigene Anleitung
 Gespeichert sind deine Dateien weiterhin nur auf deinem PC. Öffnet jemand einen Link, läuft
 der Download von deinem PC durch den Tunnel zu Cloudflare und von dort zum Empfänger, auf
 beiden Strecken verschlüsselt. Die Verschlüsselung endet aber bei Cloudflare; technisch könnte
-Cloudflare also sehen, was durchläuft. Ist das für eine Datei nicht in Ordnung, teil sie im
-Modus *Nur im eigenen Netzwerk*.
+Cloudflare also sehen, was durchläuft. Ist das für eine Datei nicht in Ordnung, teil sie nicht
+mit Foldwing: Keine Betriebsart hält Links an Cloudflare vorbei.
 
 ## Einrichten
 
@@ -61,6 +61,9 @@ wähl *Add a replica*; der Installationsbefehl dort enthält denselben Token.
 - **Ist nichts geteilt, ruht der Tunnel.** Eine Minute nach der letzten Freigabe stoppt
   Foldwing Server und Tunnel, und in den Einstellungen steht *Ruht*. Teilst du wieder etwas,
   starten beide von selbst.
+- **Service URL: `localhost` oder `127.0.0.1`.** Der Server von Foldwing lauscht nur auf dem PC
+  selbst, nicht auf seiner Netzwerk-Adresse. Eine *Service URL* wie `http://192.168.1.20:8787`
+  geht deshalb nicht; nimm `http://localhost:8787`.
 - **Port 8787.** Auf diesem Port lauscht Foldwing. Belegt ihn schon ein anderes Programm,
   weicht Foldwing auf einen zufälligen freien Port aus, und der Tunnel erreicht es nicht mehr.
   Dann das andere Programm schließen und Foldwing neu starten.
