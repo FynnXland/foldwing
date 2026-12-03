@@ -22,8 +22,8 @@ export function isTunnelUrl(value: unknown): value is string {
   return typeof value === 'string' && value.length <= 100 && TUNNEL_URL.test(value)
 }
 
-/** Art eines Relay-Pfads: Seite, Rohdaten oder Schrift. */
-export type RelayKind = 'page' | 'raw' | 'font'
+/** Art eines Relay-Pfads: Seite, Rohdaten, Briefkasten-Auskunft (`/<T>/e`) oder Schrift. */
+export type RelayKind = 'page' | 'raw' | 'info' | 'font'
 
 export interface RelayPath {
   kind: RelayKind
@@ -37,6 +37,8 @@ export interface RelayPath {
 
 // /<T>, /<T>/<F>, /<T>/d, /<T>/<F>/d – F hat genau 6 Zeichen, „d“ eines.
 const RELAY_PATH = /^\/([A-Za-z0-9]{18})(?:\/([A-Za-z0-9]{6}))?(\/d)?$/
+// Briefkasten-Auskunft: wird wie Rohdaten per 302 an den Tunnel weitergegeben.
+const INFO_PATH = /^\/([A-Za-z0-9]{18})\/e$/
 // Nur genau diese zwei Schrift-Dateien.
 const FONT_PATH = /^\/([A-Za-z0-9]{18})\/_font\/(?:Geist-Variable|GeistMono-Variable)\.woff2$/
 
@@ -47,6 +49,8 @@ const FONT_PATH = /^\/([A-Za-z0-9]{18})\/_font\/(?:Geist-Variable|GeistMono-Vari
 export function parseRelayPath(pathname: string): RelayPath | null {
   const font = FONT_PATH.exec(pathname)
   if (font) return { kind: 'font', token: font[1], device: font[1].slice(0, 8), path: pathname }
+  const info = INFO_PATH.exec(pathname)
+  if (info) return { kind: 'info', token: info[1], device: info[1].slice(0, 8), path: pathname }
   const m = RELAY_PATH.exec(pathname)
   if (!m) return null
   return { kind: m[3] ? 'raw' : 'page', token: m[1], device: m[1].slice(0, 8), path: pathname }

@@ -319,9 +319,9 @@ export function offlinePage(ctx: PageCtx, token: string | null, retry?: string |
   return layout(
     ctx,
     'Gerade nicht erreichbar',
-    `      <h1>Der Rechner, auf dem diese Datei liegt, ist gerade nicht online.</h1>
-      <p>Die Datei liegt nicht hier, sondern direkt bei der Person, die sie geteilt hat. Versuch es
-      später noch mal oder sag ihr Bescheid.</p>${retryButton(retry)}`,
+    `      <h1>Der Rechner hinter diesem Link ist gerade nicht online.</h1>
+      <p>Hier liegt nichts, alles läuft direkt über den Rechner der Person, die dir den Link gegeben
+      hat. Versuch es später noch mal oder sag ihr Bescheid.</p>${retryButton(retry)}`,
     token
   )
 }

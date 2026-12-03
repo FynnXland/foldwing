@@ -38,6 +38,7 @@ Typprüfung: `npx tsc --noEmit -p worker/relay`.
 | --- | --- |
 | `/<T>`, `/<T>/<F>` | Freigabe-Seite bzw. Seite einer Datei aus einer Sammlung (durchgereicht) |
 | `/<T>/d`, `/<T>/<F>/d` | Rohdaten (`?dl=1` = Download): 302 auf `<tunnel>/<T>/…/d?…` |
+| `/<T>/e` | Briefkasten-Auskunft für das Einwurf-Skript: 302 auf `<tunnel>/<T>/e`, auch Fehlerantworten (429, 451, 503) mit `Access-Control-Allow-Origin: *` |
 | `/<T>/_font/Geist-Variable.woff2`, `/<T>/_font/GeistMono-Variable.woff2` | Schriften (durchgereicht) |
 | `/_/3d/…` | 3D-Betrachter: feste Dateien aus `public/_/3d/`, liefert Cloudflare ohne den Worker aus |
 | `/` | leitet auf `/_/` |
@@ -47,9 +48,15 @@ Typprüfung: `npx tsc --noEmit -p worker/relay`.
 | `/robots.txt` | `Disallow: /` |
 | `POST /_/api/register`, `POST /_/api/unregister` | An- und Abmeldung der App |
 
-`T` ist die Geräte-ID `D` (8 Zeichen base62) plus die Freigabe-ID `S` (10 Zeichen), `F` die
+`T` ist die Geräte-ID `D` (8 Zeichen base62) plus die Freigabe-ID `S` bzw. Briefkasten-ID `B` (10 Zeichen), `F` die
 Datei-ID (6 Zeichen). Alles andere ergibt 404, andere Methoden als `GET`/`HEAD` auf
 Besucher-Pfaden 405.
+
+**Briefkasten:** `/<T>` ist dort die Briefkasten-Seite (durchgereicht wie jede Seite); das Einwurf-Skript
+und sein Stil kommen als feste Dateien unter `/_/einwurf/` (Static Assets). Der Worker hat
+keinen Upload-Pfad: Die Teile gehen vom Browser direkt an den Tunnel, `/<T>/up…` kennt der
+Worker nicht (GET 404, POST 405), und er speichert weder Dateien noch Namen. Sperren,
+Melden und Ratenbegrenzung gelten für `/<T>/e` wie für Seiten und Rohdaten.
 
 ## Einrichten
 

@@ -1,7 +1,7 @@
 // Routing des Relay-Workers. Alle Pfade sind feste Muster; was nicht passt, ist 404.
 //
 // Seiten (`/<T>`, `/<T>/<F>`) und Schriften reicht der Worker gestreamt durch.
-// Rohdaten (`/<T>/d`, `/<T>/<F>/d`) beantwortet er mit 302 auf denselben Pfad beim
+// Rohdaten (`/<T>/d`, `/<T>/<F>/d`) und die Briefkasten-Auskunft (`/<T>/e`) beantwortet er mit 302 auf denselben Pfad beim
 // Tunnel: Dateiinhalte fließen so nie durch den Worker (reine Vermittlung).
 // Der 3D-Betrachter unter `/_/3d/` kommt nicht hier an: Das sind feste Dateien aus
 // public/ (Workers Static Assets), die Cloudflare vor dem Worker ausliefert.
@@ -50,6 +50,7 @@ export interface RelayWorker {
 }
 
 const READ_ONLY = { Allow: 'GET, HEAD' }
+const CORS_ANY = { 'Access-Control-Allow-Origin': '*' }
 
 export function createWorker(opts: WorkerOptions = {}): RelayWorker {
   const cache = new LookupCache(opts.cacheTtlMs ?? 30_000)
@@ -82,28 +83,31 @@ export function createWorker(opts: WorkerOptions = {}): RelayWorker {
   async function visit(request: Request, url: URL, rp: RelayPath, env: Env, ctx: PageCtx): Promise<Response> {
     // Volumenbremse: je Netz, und für Seiten und Dateien zusätzlich je Gerät und je
     // Link. Ohne Bindings läuft alles weiter.
+    // Auf `/<T>/e` tragen auch Fehlerantworten CORS: Das Einwurf-Skript muss „gesperrt“
+    // von „offline“ unterscheiden können.
+    const cors: Record<string, string> = rp.kind === 'info' ? CORS_ANY : {}
     const limited =
       (await overLimit(env.PROXY_LIMITER, [`v:${await networkKey(request)}`])) ||
       (rp.kind !== 'font' &&
         ((await overLimit(env.DEVICE_LIMITER, [`d:${rp.device}`])) ||
           (await overLimit(env.LINK_LIMITER, [`l:${rp.token}`]))))
-    if (limited) return html(request, tooManyPage(ctx, rp.path), 429, { 'Retry-After': '30' })
+    if (limited) return html(request, tooManyPage(ctx, rp.path), 429, { ...cors, 'Retry-After': '30' })
 
     const store = makeStore(env)
     let { info, cached } = await lookup(store, rp, false)
-    if (isBlocked(info)) return html(request, blockedPage(ctx, rp.token, info.block), 451)
+    if (isBlocked(info)) return html(request, blockedPage(ctx, rp.token, info.block), 451, cors)
 
-    if (rp.kind === 'raw') {
+    if (rp.kind === 'raw' || rp.kind === 'info') {
       const origin = originOf(info)
-      if (!origin) return html(request, offlinePage(ctx, rp.token, rp.path), 503, { 'Retry-After': '60' })
+      if (!origin) return html(request, offlinePage(ctx, rp.token, rp.path), 503, { ...cors, 'Retry-After': '60' })
       // Pfad und Query sind geprüft bzw. gehen unverändert mit; das Ziel ist immer
       // genau der Tunnel dieses Geräts. CORS, damit der 3D-Betrachter (Sandbox, leere
       // Herkunft) der Weiterleitung folgen darf; den Inhalt liefert ohnehin der Tunnel.
-      return redirect(origin + rp.path + url.search, { 'Access-Control-Allow-Origin': '*' })
+      return redirect(origin + rp.path + url.search, CORS_ANY)
     }
 
     for (let attempt = 0; attempt < 2; attempt++) {
-      if (isBlocked(info)) return html(request, blockedPage(ctx, rp.token, info.block), 451)
+      if (isBlocked(info)) return html(request, blockedPage(ctx, rp.token, info.block), 451, cors)
       const origin = originOf(info)
       if (origin) {
         const upstream = await fetchOrigin(fetchFn, origin, rp, request, url.search, opts.originTimeoutMs)
@@ -120,8 +124,8 @@ export function createWorker(opts: WorkerOptions = {}): RelayWorker {
       ;({ info, cached } = await lookup(store, rp, true))
       if (!isBlocked(info) && originOf(info) === origin) break
     }
-    if (isBlocked(info)) return html(request, blockedPage(ctx, rp.token, info.block), 451)
-    return html(request, offlinePage(ctx, rp.token, rp.path), 503, { 'Retry-After': '60' })
+    if (isBlocked(info)) return html(request, blockedPage(ctx, rp.token, info.block), 451, cors)
+    return html(request, offlinePage(ctx, rp.token, rp.path), 503, { ...cors, 'Retry-After': '60' })
   }
 
   async function route(request: Request, env: Env, ctx: PageCtx): Promise<Response> {
@@ -171,7 +175,8 @@ export function createWorker(opts: WorkerOptions = {}): RelayWorker {
       } catch {
         // Kein Stacktrace nach außen, keine Logs (Observability ist aus).
         if (url.pathname.startsWith('/_/api/')) return apiError('unavailable', 503)
-        return html(request, unavailablePage(ctx, url.pathname), 503, { 'Retry-After': '60' })
+        const cors = parseRelayPath(url.pathname)?.kind === 'info' ? CORS_ANY : {}
+        return html(request, unavailablePage(ctx, url.pathname), 503, { ...cors, 'Retry-After': '60' })
       }
     },
 

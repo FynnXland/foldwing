@@ -143,6 +143,7 @@ test('relay: Pfade werden streng erkannt', () => {
   assert.deepEqual(parseRelayPath(`/${T}`), { kind: 'page', token: T, device: D, path: `/${T}` })
   assert.equal(parseRelayPath(`/${T}/${F}`)?.kind, 'page')
   assert.equal(parseRelayPath(`/${T}/d`)?.kind, 'raw')
+  assert.deepEqual(parseRelayPath(`/${T}/e`), { kind: 'info', token: T, device: D, path: `/${T}/e` })
   assert.equal(parseRelayPath(`/${T}/${F}/d`)?.kind, 'raw')
   assert.equal(parseRelayPath(`/${T}/_font/Geist-Variable.woff2`)?.kind, 'font')
   assert.equal(parseRelayPath(`/${T}/_font/GeistMono-Variable.woff2`)?.kind, 'font')
@@ -157,7 +158,14 @@ test('relay: Pfade werden streng erkannt', () => {
     `/${T}//d`,
     `/${T}/s/${S}`,
     `/s/${S}`,
-    `/${T}/${F}/d/x`
+    `/${T}/${F}/d/x`,
+    `/${T}/e/`,
+    `/${T}/E`,
+    `/${T}/ee`,
+    `/${T}/e/x`,
+    `/${T}/%65`,
+    `/${T}/up`,
+    `/${T}/up/x`
   ]) {
     assert.equal(parseRelayPath(bad), null, bad)
   }
@@ -398,6 +406,148 @@ test('raw: offline → 503, gesperrt → 451, falsche Adresse in der Datenbank �
   const res = await t3.call(`/${T}/d`)
   assert.equal(res.status, 503)
   assert.equal(res.headers.get('Location'), null)
+})
+
+// ---- Briefkasten: Auskunft /<T>/e, kein Upload-Pfad --------------------------
+
+const CORS = 'Access-Control-Allow-Origin'
+
+test('einwurf: /<T>/e → 302 auf <tunnel>/<T>/e mit CORS, ohne Tunnel-Aufruf', async () => {
+  const t = setup(() => new Response('darf nie kommen'))
+  await online(t.store)
+  for (const method of ['GET', 'HEAD']) {
+    const res = await t.call(`/${T}/e`, { method })
+    assert.equal(res.status, 302)
+    assert.equal(res.headers.get('Location'), `${TUNNEL}/${T}/e`)
+    assert.equal(res.headers.get(CORS), '*')
+    assert.equal(res.headers.get('Cache-Control'), 'no-store')
+    assert.equal(res.body, null)
+  }
+  assert.equal(t.calls.length, 0)
+})
+
+test('einwurf: Tunnel-Adresse nur aus dem Store, nie aus der Anfrage', async () => {
+  const t = setup()
+  await online(t.store)
+  const res = await t.call(`/${T}/e?u=https://evil.example.com`, {
+    headers: { Host: 'evil.example.com', Origin: 'https://evil.example.com', 'X-Forwarded-Host': 'evil.example.com' }
+  })
+  assert.equal(res.status, 302)
+  const loc = new URL(res.headers.get('Location')!)
+  assert.equal(loc.origin, TUNNEL)
+  assert.equal(loc.pathname, `/${T}/e`)
+  // Eine falsche Adresse in der Datenbank wird nie zum Ziel.
+  const t2 = setup()
+  await online(t2.store, 'https://evil.example.com')
+  const bad = await t2.call(`/${T}/e`)
+  assert.equal(bad.status, 503)
+  assert.equal(bad.headers.get('Location'), null)
+  assert.equal(bad.headers.get(CORS), '*')
+})
+
+test('einwurf: gesperrter Link und gesperrtes Gerät → 451 mit CORS, offline und unbekannt → 503 mit CORS', async () => {
+  const t = setup()
+  await online(t.store)
+  t.store.blockedLinks.set(T, { reason: 'Schadsoftware', at: Date.UTC(2026, 10, 3, 12) })
+  const link = await t.call(`/${T}/e`)
+  assert.equal(link.status, 451)
+  assert.equal(link.headers.get(CORS), '*')
+  assert.equal(link.headers.get('Location'), null)
+  // Andere Briefkästen desselben Geräts bleiben erreichbar.
+  assert.equal((await t.call(`/${D}Other12345/e`)).status, 302)
+
+  const t2 = setup()
+  await online(t2.store)
+  Object.assign(t2.store.devices.get(D)!, { blocked: true, blockReason: 'Schadsoftware' })
+  const dev = await t2.call(`/${T}/e`)
+  assert.equal(dev.status, 451)
+  assert.equal(dev.headers.get(CORS), '*')
+
+  const t3 = setup()
+  await online(t3.store)
+  t3.store.devices.get(D)!.online = false
+  const off = await t3.call(`/${T}/e`)
+  assert.equal(off.status, 503)
+  assert.equal(off.headers.get(CORS), '*')
+  assert.equal(off.headers.get('Retry-After'), '60')
+  const unknown = await setup().call(`/${T}/e`)
+  assert.equal(unknown.status, 503)
+  assert.equal(unknown.headers.get(CORS), '*')
+})
+
+test('einwurf: Ratenbegrenzung gilt auch auf /<T>/e (429 mit CORS)', async () => {
+  for (const name of ['PROXY_LIMITER', 'DEVICE_LIMITER', 'LINK_LIMITER']) {
+    const t = setup()
+    await online(t.store)
+    const env = { ...t.env, [name]: { limit: async () => ({ success: false }) } }
+    const res = await t.worker.fetch(new Request(`${BASE}/${T}/e`), env)
+    assert.equal(res.status, 429, name)
+    assert.equal(res.headers.get(CORS), '*', name)
+    assert.equal(res.headers.get('Location'), null, name)
+  }
+  // Seiten bekommen dabei weiterhin kein CORS.
+  const t = setup()
+  await online(t.store)
+  const env = { ...t.env, PROXY_LIMITER: { limit: async () => ({ success: false }) } }
+  const page = await t.worker.fetch(new Request(`${BASE}/${T}`), env)
+  assert.equal(page.status, 429)
+  assert.equal(page.headers.get(CORS), null)
+})
+
+test('einwurf: Datenbankfehler auf /<T>/e → 503 mit CORS', async () => {
+  const worker = createWorker({
+    store: () => ({
+      lookup: async () => {
+        throw new Error('db')
+      }
+    }) as unknown as Store
+  })
+  const res = await worker.fetch(new Request(`${BASE}/${T}/e`), { DB: null as never })
+  assert.equal(res.status, 503)
+  assert.equal(res.headers.get(CORS), '*')
+})
+
+test('einwurf: kein Upload-Pfad – POST überall 405, /up… ohne Körper-Annahme, nichts gespeichert', async () => {
+  const t = setup(() => new Response('x'))
+  await online(t.store)
+  const before = JSON.stringify([...t.store.devices], (_k, v) => v)
+  for (const p of [`/${T}/e`, `/${T}/up`, `/${T}/up/${'U'.repeat(22)}/0/abc`, `/${T}/up/${'U'.repeat(22)}/done`]) {
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
+      const res = await t.call(p, { method, body: method === 'POST' || method === 'PUT' ? 'datei' : undefined })
+      assert.equal(res.status, 405, `${method} ${p}`)
+      assert.equal(res.headers.get('Allow'), 'GET, HEAD')
+      assert.equal(res.headers.get('Location'), null)
+    }
+  }
+  for (const p of [`/${T}/up`, `/${T}/up/x`, `/${T}/up/${'U'.repeat(22)}`, `/${T}/e/x`]) {
+    for (const method of ['GET', 'HEAD']) {
+      const res = await t.call(p, { method })
+      assert.equal(res.status, 404, `${method} ${p}`)
+      assert.equal(res.headers.get('Location'), null)
+    }
+  }
+  assert.equal(t.calls.length, 0, 'nichts geht an den Tunnel')
+  assert.equal(t.store.lookups, 0, 'nicht einmal nachgeschlagen')
+  assert.equal(JSON.stringify([...t.store.devices], (_k, v) => v), before)
+})
+
+test('einwurf: alte Pfade unverändert (Seite, Rohdaten, Datei-Seite)', async () => {
+  const t = setup((url) => new Response('<p>seite</p>', { headers: { 'Content-Type': 'text/html; charset=utf-8' } }))
+  await online(t.store)
+  for (const [p, loc] of [
+    [`/${T}/d`, `${TUNNEL}/${T}/d`],
+    [`/${T}/${F}/d`, `${TUNNEL}/${T}/${F}/d`]
+  ]) {
+    const res = await t.call(p)
+    assert.equal(res.status, 302)
+    assert.equal(res.headers.get('Location'), loc)
+  }
+  for (const p of [`/${T}`, `/${T}/${F}`]) {
+    const res = await t.call(p)
+    assert.equal(res.status, 200, p)
+    assert.equal(res.headers.get(CORS), null, p)
+  }
+  assert.deepEqual(t.calls.map((c) => c.url), [`${TUNNEL}/${T}`, `${TUNNEL}/${T}/${F}`])
 })
 
 // ---- Proxy (Seiten und Schriften) --------------------------------------------
@@ -665,7 +815,7 @@ test('proxy: offline (unbekannt, abgemeldet, Tunnel weg, Netzfehler) → 503-Sei
   const unknown = await t.call(`/${T}`)
   assert.equal(unknown.status, 503)
   const text = await unknown.text()
-  assert.match(text, /Der Rechner, auf dem diese Datei liegt, ist gerade nicht online\./)
+  assert.match(text, /Der Rechner hinter diesem Link ist gerade nicht online\./)
   assert.equal(unknown.headers.get('Retry-After'), '60')
   assert.equal(t.calls.length, 0)
 
