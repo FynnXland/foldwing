@@ -82,6 +82,9 @@ again; nothing goes to the internet before you confirm it.
   about the relay; after *Okay, Link erstellen* (Okay, create link) Foldwing does the rest.
 - **One link for many files.** Up to 100 files become one share. Recipients open each file or
   download all of them as a ZIP.
+- **A mailbox for receiving files** (new in 1.5): under *Empfangen* (Receive) you create a link,
+  and whoever has it can drop files straight onto your PC, into `Downloads\Foldwing`, virus-scanned
+  and bit-exact. You choose expiry and size limit and can close the mailbox or get a new link.
 - **Previews in the browser** for images, video (with seeking), audio, PDF, Word (.docx), Excel
   (.xlsx, .xls) and CSV, text and code, and the contents of ZIP archives. Word, Excel, CSV, text
   and ZIP previews are made on your PC; images, video, audio and PDF are shown by the

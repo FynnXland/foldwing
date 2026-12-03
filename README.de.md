@@ -83,6 +83,9 @@ zum Relay noch einmal; ins Internet geht erst etwas, wenn du ihn bestätigst.
   Hinweis den Relay; nach *Okay, Link erstellen* erledigt Foldwing den Rest.
 - **Ein Link für viele Dateien.** Bis zu 100 Dateien werden zu einer Freigabe. Empfänger
   öffnen jede Datei einzeln oder laden alle zusammen als ZIP.
+- **Ein Briefkasten zum Empfangen** (neu in 1.5): Unter *Empfangen* legst du einen Link an, und
+  wer ihn hat, wirft Dateien direkt auf deinen PC, nach `Downloads\Foldwing`, mit Virenscan und
+  bit-genau. Ablauf und Größengrenze wählst du selbst, schließen oder neuer Link gehen jederzeit.
 - **Vorschau im Browser** für Bilder, Videos (mit Vorspulen), Audio, PDF, Word (.docx), Excel
   (.xlsx, .xls) und CSV, Text und Code sowie den Inhalt von ZIP-Archiven. Word, Excel, CSV,
   Text und ZIP bereitet dein PC auf; Bilder, Video, Audio und PDF zeigt der Browser des
