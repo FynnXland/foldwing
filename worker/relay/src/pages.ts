@@ -246,8 +246,8 @@ export function infoPage(ctx: PageCtx): string {
       ${contact}
 
       <h2>Die App</h2>
-      <p>${app} Wer den Relay nicht nutzen will, kann Links auch nur im eigenen Netzwerk oder über
-      eine eigene Domain teilen.</p>`,
+      <p>${app} Wer den Relay nicht nutzen will, kann Links auch über eine eigene Domain
+      teilen.</p>`,
     null
   )
 }
