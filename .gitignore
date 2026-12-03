@@ -50,6 +50,11 @@ resources/viewer/
 worker/relay/public/_/
 .viewer-build/
 
+# Einwurf (Briefkasten): baut scripts/build-einwurf.mjs (für App und Relay)
+resources/einwurf/
+.einwurf-build/
+.einwurf-run/
+
 # Lokale Team-Konfiguration, Vorlage: resources/team.example.json
 resources/team.json
 

@@ -9,19 +9,21 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "dev": "node scripts/build-viewer.mjs && electron-vite dev",
+    "dev": "node scripts/build-viewer.mjs && node scripts/build-einwurf.mjs && electron-vite dev",
     "start": "electron-vite preview",
-    "build": "node scripts/build-viewer.mjs && electron-vite build",
+    "build": "node scripts/build-viewer.mjs && node scripts/build-einwurf.mjs && electron-vite build",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
     "typecheck:viewer": "tsc --noEmit -p tsconfig.viewer.json",
-    "typecheck": "npm run typecheck:node && npm run typecheck:web && npm run typecheck:viewer",
+    "typecheck:einwurf": "tsc --noEmit -p tsconfig.einwurf.json",
+    "typecheck": "npm run typecheck:node && npm run typecheck:web && npm run typecheck:viewer && npm run typecheck:einwurf",
     "build:viewer": "node scripts/build-viewer.mjs",
+    "build:einwurf": "node scripts/build-einwurf.mjs",
     "test": "node scripts/test.mjs",
     "make-icon": "node scripts/make-icon.mjs",
     "media": "node docs/media/make_media.mjs",
-    "dist:win": "npm run make-icon && node scripts/fetch-cloudflared.mjs win && node scripts/build-viewer.mjs && electron-vite build && electron-builder --win --publish never",
-    "dist:linux": "npm run make-icon && node scripts/fetch-cloudflared.mjs linux && node scripts/build-viewer.mjs && electron-vite build && electron-builder --linux --publish never"
+    "dist:win": "npm run make-icon && node scripts/fetch-cloudflared.mjs win && node scripts/build-viewer.mjs && node scripts/build-einwurf.mjs && electron-vite build && electron-builder --win --publish never",
+    "dist:linux": "npm run make-icon && node scripts/fetch-cloudflared.mjs linux && node scripts/build-viewer.mjs && node scripts/build-einwurf.mjs && electron-vite build && electron-builder --linux --publish never"
   },
   "build": {
     "appId": "io.github.fynnxland.foldwing",
@@ -56,6 +58,10 @@
       {
         "from": "resources/viewer",
         "to": "viewer"
+      },
+      {
+        "from": "resources/einwurf",
+        "to": "einwurf"
       },
       {
         "from": "LICENSE",

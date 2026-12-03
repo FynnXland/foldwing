@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>Dateien einwerfen</title>
+<link rel="stylesheet" href="einwurf.css">
+</head>
+<body>
+<main class="wrap">
+  <p class="status" id="status" role="status" aria-live="polite">Einen Moment …</p>
+
+  <section id="box" hidden>
+    <h2 class="title" id="title"></h2>
+    <p class="limits" id="limits"></p>
+
+    <div class="drop" id="drop">
+      <p class="drop__text">Zieh Dateien hierher</p>
+      <p class="drop__or">oder</p>
+      <button type="button" class="btn btn--primary" id="pick">Dateien auswählen</button>
+      <input type="file" id="file" multiple hidden>
+    </div>
+
+    <p class="sum" id="sum" role="status" aria-live="polite"></p>
+    <ul class="list" id="list"></ul>
+    <p class="keep" id="keep">Lass die Seite offen, bis alles angekommen ist.</p>
+  </section>
+
+  <button type="button" class="btn" id="again" hidden>Jetzt versuchen</button>
+</main>
+<script src="einwurf.js"></script>
+</body>
+</html>
