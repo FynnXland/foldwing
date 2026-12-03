@@ -1086,13 +1086,15 @@ export class InboxStore {
           existing.push(name)
         }
       }
+      // Markierung schon an die .part-Datei: NTFS nimmt den Datenstrom beim Umbenennen
+      // mit, die Datei liegt also keinen Moment ohne Markierung im Zielordner.
+      await this.markInternet(part)
       try {
         await renameRetry(part, target)
       } catch (err) {
         await fsp.rm(target, { force: true }).catch(() => undefined)
         throw err
       }
-      await this.markInternet(target)
       this.clearUpload(e)
       e.diskName = name
       e.state = 'ready'
