@@ -224,6 +224,23 @@ export function SettingsView({
     setAppSettings(await window.foldwing.settingsSet(patch))
   }
 
+  // Empfangen (Briefkasten): Zielordner. Ist der Briefkasten abgeschaltet, fehlt die Karte.
+  const [inboxDir, setInboxDir] = useState<string | null>(null)
+  useEffect(() => {
+    void (async () => {
+      try {
+        const r = await window.foldwing.inboxList()
+        if (r.ok) setInboxDir(r.dir)
+      } catch {
+        /* ohne Brücke keine Karte */
+      }
+    })()
+  }, [])
+  const pickInboxDir = async (): Promise<void> => {
+    const r = await window.foldwing.inboxPickDir()
+    if (r.ok) setInboxDir(r.dir)
+  }
+
   // Screenshot-Aufnahme
   const [cap, setCap] = useState<{
     enabled: boolean
@@ -548,6 +565,31 @@ export function SettingsView({
             onChange={(v) => void patchSettings({ scanUploads: v })}
           />
         </section>
+
+        {/* ---- Empfangen ---- */}
+        {inboxDir !== null && (
+          <section className="setting-card" aria-labelledby="set-inbox">
+            <h2 className="setting-card__title" id="set-inbox">
+              Empfangen
+            </h2>
+            <p className="setting-card__desc">
+              Dateien, die über einen Briefkasten ankommen, liegen nach der Prüfung in diesem Ordner,
+              je Briefkasten in einem eigenen Unterordner. Löschst du einen Briefkasten, bleiben die
+              Dateien dort.
+            </p>
+            <div className="field">
+              <label className="field__label" htmlFor={`${fid}-inbox-dir`}>
+                Zielordner
+              </label>
+              <div className="setting-row">
+                <input id={`${fid}-inbox-dir`} className="input" readOnly value={inboxDir} />
+                <button className="btn" onClick={pickInboxDir}>
+                  Ordner wählen
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* ---- Screenshots ---- */}
         <section className="setting-card" aria-labelledby="set-capture">

@@ -113,3 +113,11 @@ export interface ShareItem {
    */
   files?: { fid?: string; name: string; mime: string; size: number; previewUrl?: string }[]
 }
+
+// Briefkasten: die Typen leiten sich aus der Brücke ab (src/preload/index.ts), damit sie nicht doppelt leben.
+type Api = typeof window.foldwing
+export type InboxList = Extract<Awaited<ReturnType<Api['inboxList']>>, { ok: true }>
+export type InboxFail = Extract<Awaited<ReturnType<Api['inboxList']>>, { ok: false }>
+export type InboxError = InboxFail['error']
+export type Inbox = InboxList['inboxes'][number]
+export type InboxEntry = Inbox['entries'][number]

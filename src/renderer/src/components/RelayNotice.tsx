@@ -6,6 +6,11 @@ interface Props {
   onAccept: () => Promise<void> | void
   /** „Nicht jetzt“ oder Esc: Dialog schließen, ohne zu entscheiden. Der Link wartet weiter. */
   onLater: () => void
+  /** Eigener Text (Briefkasten-Hinweis); ohne bleibt es der Hinweis zum ersten Internet-Link. */
+  title?: string
+  text?: string
+  acceptLabel?: string
+  laterLabel?: string
 }
 
 /**
@@ -15,7 +20,20 @@ interface Props {
  * Kleingedrucktes. Der Text ist rechtlich abgestimmt
  * (privat/recht/texte-fuer-app-und-worker.md, Abschnitt 3) und bleibt wörtlich.
  */
-export function RelayNotice({ rulesUrl, privacyUrl, onAccept, onLater }: Props): JSX.Element {
+const RELAY_TITLE = 'Bevor es ins Internet geht'
+const RELAY_TEXT =
+  'Damit deine Links und Briefkästen aus dem Internet erreichbar sind, laufen sie über foldwing.online und einen Tunnel von Cloudflare. Deine Dateien bleiben auf deinem Rechner. Der Relay reicht nur die Seite zum Link mit der Vorschau durch und merkt sich, unter welcher Adresse dein Rechner gerade erreichbar ist. Dateien speichert er nicht. Teile bitte nur, was du teilen darfst; rechtswidrige Links sperre ich.'
+
+export function RelayNotice({
+  rulesUrl,
+  privacyUrl,
+  onAccept,
+  onLater,
+  title = RELAY_TITLE,
+  text = RELAY_TEXT,
+  acceptLabel = 'Okay, Link erstellen',
+  laterLabel = 'Nicht jetzt'
+}: Props): JSX.Element {
   const [busy, setBusy] = useState(false)
   const okRef = useRef<HTMLButtonElement>(null)
   const boxRef = useRef<HTMLDivElement>(null)
@@ -74,12 +92,10 @@ export function RelayNotice({ rulesUrl, privacyUrl, onAccept, onLater }: Props):
         aria-describedby="relay-notice-text"
       >
         <h2 id="relay-notice-title" className="modal__title">
-          Dein erster Internet-Link
+          {title}
         </h2>
         <p id="relay-notice-text" className="modal__text">
-          Damit der Link aus dem Internet funktioniert, läuft er über foldwing.online. Deine Dateien
-          bleiben auf deinem Rechner; der Relay reicht sie nur durch und speichert nichts. Teile
-          bitte nur, was du teilen darfst; rechtswidrige Links sperre ich.
+          {text}
         </p>
         <p className="modal__links">
           <a className="textlink" href={rulesUrl} onClick={open(rulesUrl)}>
@@ -92,10 +108,10 @@ export function RelayNotice({ rulesUrl, privacyUrl, onAccept, onLater }: Props):
         </p>
         <div className="modal__actions">
           <button className="btn" onClick={onLater} disabled={busy}>
-            Nicht jetzt
+            {laterLabel}
           </button>
           <button ref={okRef} className="btn btn--primary" onClick={run(onAccept)} disabled={busy}>
-            Okay, Link erstellen
+            {acceptLabel}
           </button>
         </div>
       </div>

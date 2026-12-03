@@ -31,6 +31,8 @@ export type IconName =
   | 'eye-off'
   | 'clock'
   | 'alert'
+  | 'folder'
+  | 'inbox'
 
 // Schlichte Linien-Icons (currentColor), eigene Pfade; ersetzen die früheren Emojis.
 const PATHS: Record<IconName, string> = {
@@ -61,7 +63,9 @@ const PATHS: Record<IconName, string> = {
   'eye-off':
     'M10.7 5.1A9.8 9.8 0 0 1 12 5c6.4 0 10 7 10 7a13.6 13.6 0 0 1-2 2.9M6.6 6.6A13.5 13.5 0 0 0 2 12s3.6 7 10 7a9.6 9.6 0 0 0 3.4-.6|M9.9 9.9a3 3 0 0 0 4.2 4.2|M3 3l18 18',
   clock: 'circle:12,12,9|M12 7v5l3 2',
-  alert: 'M12 3.5l9.5 16.5h-19z|M12 10v4.5M12 17.5h.01'
+  alert: 'M12 3.5l9.5 16.5h-19z|M12 10v4.5M12 17.5h.01',
+  folder: 'M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z',
+  inbox: 'M3 13l3-8h12l3 8v6H3zM3 13h5l1 3h6l1-3h5'
 }
 
 export function Icon({ name, size = 18, className }: Props): JSX.Element {

@@ -21,6 +21,17 @@ export function formatTime(ts: number): string {
   return new Date(ts).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
 }
 
+/** Zeitpunkt für Eingänge: „heute 14:32“, „gestern 09:05“ oder „3. Dez., 18:20“. */
+export function formatWhen(ts: number, now: number): string {
+  const d = new Date(ts)
+  const day = (t: Date): number => new Date(t.getFullYear(), t.getMonth(), t.getDate()).getTime()
+  const diff = Math.round((day(new Date(now)) - day(d)) / 86_400_000)
+  const time = formatTime(ts)
+  if (diff === 0) return `heute ${time}`
+  if (diff === 1) return `gestern ${time}`
+  return `${d.toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })}, ${time}`
+}
+
 /** Restlaufzeit menschenlesbar (z. B. "24 Std.", "7 Tage"). */
 export function formatRemaining(ms: number): string {
   if (ms <= 0) return 'abgelaufen'

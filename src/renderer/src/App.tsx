@@ -4,12 +4,14 @@ import { BUNDLE_MIME } from './types'
 import type { LinksInfo, LinkStatus, ServerInfo, ShareItem } from './types'
 import { Header } from './components/Header'
 import { ShareView } from './components/ShareView'
+import { ReceiveView } from './components/ReceiveView'
+import { useInbox } from './lib/use-inbox'
 import { SettingsView } from './components/SettingsView'
 import { TunnelBanner } from './components/TunnelBanner'
 import { UpdateBanner } from './components/UpdateBanner'
 import { RelayNotice } from './components/RelayNotice'
 import { Icon } from './components/Icon'
-import { AREAS, type View } from './areas'
+import { visibleAreas, type View } from './areas'
 import type { AppInfo, UpdateStatus } from './types'
 
 type Theme = 'dark' | 'light'
@@ -64,6 +66,15 @@ export default function App(): JSX.Element {
   const [about, setAbout] = useState<AppInfo | null>(null)
   // Hinweis zum ersten Internet-Link mit Esc weggeklickt: Leiste erinnert daran.
   const [noticeHidden, setNoticeHidden] = useState(false)
+  // Der Hinweis zum Internet-Link auf Wunsch aus dem Bereich „Empfangen“.
+  const [relayAsked, setRelayAsked] = useState(false)
+  const inbox = useInbox(view === 'inbox')
+  const inboxOff = inbox.state.phase === 'off'
+  const areas = visibleAreas(inboxOff)
+  // Ist der Briefkasten abgeschaltet, während „Empfangen“ offen ist, geht es zurück zu „Teilen“.
+  useEffect(() => {
+    if (inboxOff && view === 'inbox') setView('shares')
+  }, [inboxOff, view])
 
   useEffect(() => {
     void (async () => setAbout(await window.foldwing.appInfo()))()
@@ -167,7 +178,9 @@ export default function App(): JSX.Element {
 
   const acceptRelay = useCallback(async () => {
     handleLinksChanged(await window.foldwing.linksAcceptRelay())
-  }, [handleLinksChanged])
+    setRelayAsked(false)
+    void inbox.refresh()
+  }, [handleLinksChanged, inbox])
 
   const patch = useCallback((id: string, p: Partial<ShareItem>) => {
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...p } : it)))
@@ -358,7 +371,7 @@ export default function App(): JSX.Element {
       setDragging(false)
       const files = e.dataTransfer?.files
       if (files?.length) {
-        setView(AREAS[0].id)
+        setView('shares')
         handleUpload(files)
       }
     }
@@ -375,6 +388,8 @@ export default function App(): JSX.Element {
   }, [handleUpload])
 
   // Strg+1 … Strg+9 wählen die Bereiche, Strg+Komma die Einstellungen.
+  const areasRef = useRef(areas)
+  areasRef.current = areas
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
@@ -383,7 +398,7 @@ export default function App(): JSX.Element {
         setView('settings')
         return
       }
-      const area = /^[1-9]$/.test(e.key) ? AREAS[Number(e.key) - 1] : undefined
+      const area = /^[1-9]$/.test(e.key) ? areasRef.current[Number(e.key) - 1] : undefined
       if (area) {
         e.preventDefault()
         setView(area.id)
@@ -401,7 +416,14 @@ export default function App(): JSX.Element {
 
   return (
     <div className="app">
-      <Header view={view} onNavigate={setView} linkStatus={linkStatus} onOpenLinkSettings={openLinkSettings} />
+      <Header
+        view={view}
+        onNavigate={setView}
+        linkStatus={linkStatus}
+        onOpenLinkSettings={openLinkSettings}
+        inboxCount={inbox.unseen}
+        areas={areas}
+      />
       <div className="app__scroll">
         <main className="app__main">
           <UpdateBanner
@@ -427,6 +449,25 @@ export default function App(): JSX.Element {
               linkStatus={linkStatus}
               onLinksChanged={handleLinksChanged}
             />
+          ) : view === 'inbox' ? (
+            inbox.state.phase === 'ready' ? (
+              <ReceiveView
+                list={inbox.state.list}
+                links={links}
+                onRefresh={inbox.refresh}
+                onShowRelayNotice={() => {
+                  setNoticeHidden(false)
+                  setRelayAsked(true)
+                }}
+              />
+            ) : inbox.state.phase === 'error' ? (
+              <p className="no-match">
+                Der Briefkasten ließ sich nicht laden.{' '}
+                <button className="textlink" onClick={() => void inbox.refresh()}>
+                  Noch einmal versuchen
+                </button>
+              </p>
+            ) : null
           ) : (
             <ShareView
               items={items}
@@ -451,12 +492,15 @@ export default function App(): JSX.Element {
         </div>
       )}
       {/* Vor der ersten Anmeldung beim Relay: kurzer Hinweis, erst „Okay“ meldet an. */}
-      {linkStatus?.state === 'waiting' && links && !noticeHidden && (
+      {links && ((linkStatus?.state === 'waiting' && !noticeHidden) || (relayAsked && !links.relayAccepted)) && (
         <RelayNotice
           rulesUrl={links.relayRulesUrl}
           privacyUrl={links.relayPrivacyUrl}
           onAccept={acceptRelay}
-          onLater={() => setNoticeHidden(true)}
+          onLater={() => {
+            setNoticeHidden(true)
+            setRelayAsked(false)
+          }}
         />
       )}
     </div>

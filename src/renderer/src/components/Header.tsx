@@ -1,6 +1,6 @@
 import { Logo } from './Logo'
 import { Icon } from './Icon'
-import { AREAS, type AreaId, type View } from '../areas'
+import { AREAS, type Area, type AreaId, type View } from '../areas'
 import { dotClass, shortState } from '../lib/link-status'
 import type { LinkStatus } from '../types'
 
@@ -12,6 +12,8 @@ interface Props {
   onOpenLinkSettings: () => void
   /** Ungelesenes im Bereich „Empfangen“; 0 oder leer zeigt keinen Zähler. */
   inboxCount?: number
+  /** Welche Bereiche der Umschalter zeigt; ohne alle. */
+  areas?: Area[]
 }
 
 /**
@@ -20,21 +22,28 @@ interface Props {
  * hoch wie die nativen Fenster-Knöpfe, die Windows oben rechts zeichnet; dort hält das CSS
  * Platz frei.
  */
-export function Header({ view, onNavigate, linkStatus, onOpenLinkSettings, inboxCount = 0 }: Props): JSX.Element {
-  const home = AREAS[0].id
+export function Header({
+  view,
+  onNavigate,
+  linkStatus,
+  onOpenLinkSettings,
+  inboxCount = 0,
+  areas = AREAS
+}: Props): JSX.Element {
+  const home = areas[0].id
   // Die Einstellungen sind ein Schalter: ein zweiter Klick geht zurück zum ersten Bereich.
   const back = (): void => onNavigate(view === 'settings' ? home : 'settings')
   const count = (id: AreaId): number => (id === 'inbox' ? inboxCount : 0)
 
   return (
     <header className="topbar">
-      <button className="topbar__brand" onClick={() => onNavigate(home)} aria-label={AREAS[0].label} title={AREAS[0].label}>
+      <button className="topbar__brand" onClick={() => onNavigate(home)} aria-label={areas[0].label} title={areas[0].label}>
         <Logo size={20} />
       </button>
 
-      {AREAS.length > 1 && (
+      {areas.length > 1 && (
         <nav className="seg" aria-label="Bereiche">
-          {AREAS.map((a, i) => {
+          {areas.map((a, i) => {
             const n = count(a.id)
             return (
               <button

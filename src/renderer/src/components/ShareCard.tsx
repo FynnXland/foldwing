@@ -14,9 +14,9 @@ interface Props {
 
 const HOUR = 3_600_000
 
-type Kind = 'image' | 'video' | 'pdf' | 'doc' | 'sheet' | 'zip' | 'audio' | 'model' | 'file' | 'bundle'
+export type Kind = 'image' | 'video' | 'pdf' | 'doc' | 'sheet' | 'zip' | 'audio' | 'model' | 'file' | 'bundle'
 
-const KIND_ICON: Record<Kind, IconName> = {
+export const KIND_ICON: Record<Kind, IconName> = {
   image: 'image',
   video: 'video',
   pdf: 'file-text',
@@ -31,7 +31,7 @@ const KIND_ICON: Record<Kind, IconName> = {
 }
 
 /** Deutsche Bezeichnung der Art, dieselben Wörter wie auf der Empfänger-Seite. */
-const KIND_LABEL: Record<Kind, string> = {
+export const KIND_LABEL: Record<Kind, string> = {
   image: 'Bild',
   video: 'Video',
   pdf: 'PDF',
@@ -44,8 +44,14 @@ const KIND_LABEL: Record<Kind, string> = {
   bundle: 'Sammlung'
 }
 
-function detectKind(name: string, mime: string): Kind {
+export function detectKind(name: string, mime: string): Kind {
   if (modelFormat(name)) return 'model'
+  // Ohne MIME (Eingänge im Briefkasten) entscheidet die Endung.
+  if (!mime) {
+    if (/.(jpe?g|png|gif|webp|avif|bmp|heic|svg)$/i.test(name)) return 'image'
+    if (/.(mp4|mov|m4v|webm|mkv|avi)$/i.test(name)) return 'video'
+    if (/.(mp3|wav|flac|ogg|m4a|aac)$/i.test(name)) return 'audio'
+  }
   if (mime.startsWith('image/')) return 'image'
   if (mime.startsWith('video/')) return 'video'
   if (mime.startsWith('audio/')) return 'audio'
