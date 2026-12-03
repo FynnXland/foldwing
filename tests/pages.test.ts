@@ -90,10 +90,11 @@ test('sharePage mit opts.file: Titel, /f/<id>/<fid>-Links und Zurück-Link', () 
   assert.ok(html.includes(`<title>vertrag.pdf · ${APP_NAME}</title>`))
   assert.match(html, /href="\/f\/BundleId01\/bbb222\?dl=1"/)
   assert.match(html, /href="\/f\/BundleId01\/bbb222"/)
-  assert.match(html, /<a class="backlink" href="\/s\/BundleId01">← Zurück zu allen Dateien<\/a>/)
+  assert.match(html, /<a class="backlink" href="\/s\/BundleId01"><svg[^>]*>.*?<\/svg>Zurück zu allen Dateien<\/a>/)
+  assert.doesNotMatch(html, /←/)
   // Größe und Art stammen aus der Teildatei, nicht aus der Sammlung – lesbar statt
   // rohem MIME-Typ, mit deutschem Dezimalkomma
-  assert.match(html, /1,0 KB · PDF/)
+  assert.match(html, /PDF · 1,0 KB/)
   assert.doesNotMatch(html, /application\/pdf ·/)
   assert.doesNotMatch(html, /<h1 class="fname">3 Dateien<\/h1>/)
 })
@@ -184,7 +185,7 @@ test('bundlePage: Dateinamen und MIME landen escaped, nie als Attribut', () => {
   // Der (bösartige) MIME-Typ steht gar nicht mehr auf der Seite – die Meta-Zeile
   // zeigt nur noch die lesbare Art.
   assert.doesNotMatch(single, /text\/html/)
-  assert.match(single, /2 B · Text ·/)
+  assert.match(single, /Text · 2 B ·/)
   assert.doesNotMatch(single.toLowerCase(), /<script/)
 })
 
@@ -287,4 +288,108 @@ test('landingPage: Schriften und Fußzeile folgen der Pfadfamilie', () => {
   const relay = landingPage('weg', relayLinks(DEVICE, 'AbCdEf1234'))
   has(relay, `url('/Dev12345AbCdEf1234/_font/Geist-Variable.woff2')`)
   has(relay, 'href="/_/melden?l=Dev12345AbCdEf1234"')
+})
+
+// ————— Überarbeitung Dezember 2026 —————
+
+/** Anzahl der <a>-Elemente in einem HTML-Stück. */
+const anchors = (html: string) => (html.match(/<a\b/g) ?? []).length
+
+test('bundlePage: die ganze Zeile ist EIN Link auf die Vorschau, der Download ein eigenes Ziel', () => {
+  const html = bundlePage(BUNDLE, L(BUNDLE))
+  const rows = html.match(/<li>\s*<div class="frow[\s\S]*?<\/li>/g) ?? []
+  assert.equal(rows.length, 3)
+  for (const [i, row] of rows.entries()) {
+    const f = BUNDLE.files![i]
+    assert.equal(anchors(row), 2, 'Vorschau-Link und Download-Knopf, sonst nichts')
+    const main = row.match(/<a class="frow__main" href="([^"]*)">([\s\S]*?)<\/a>/)!
+    assert.equal(main[1], `/s/BundleId01/${f.fid}`)
+    // Kachel, Name und Meta liegen im selben Link; der Download liegt nicht darin
+    assert.match(main[2], /frow__thumb/)
+    assert.match(main[2], new RegExp(`frow__name">${f.name.replace('.', '\\.')}<`))
+    assert.match(main[2], /frow__meta/)
+    assert.doesNotMatch(main[2], /dl=1/)
+    assert.match(row, new RegExp(`<a class="frow__dl" href="/f/BundleId01/${f.fid}\\?dl=1" download`))
+  }
+  assert.doesNotMatch(html, /Klick auf einen Namen/)
+  assert.match(html, /min-height: 56px/)
+})
+
+test('Meta-Zeile: „verfügbar bis“ nur, wenn die Freigabe abläuft', () => {
+  const base: ShareMeta = { id: 'abc123', name: 'bild.png', mime: 'image/png', size: 2048, createdAt: Date.parse('2026-10-01T08:00:00Z') }
+  const perm = sharePage(base, '', L(base))
+  assert.doesNotMatch(perm, /verfügbar bis/)
+  const expiring = { ...base, expiresAt: Date.parse('2026-10-15T07:12:00Z') }
+  const html = sharePage(expiring, '', L(expiring))
+  assert.match(html, /Bild · 2,0 KB · [^<]*· verfügbar bis 15\. Oktober 2026 um \d\d:12/)
+
+  const bundleExp = { ...BUNDLE, expiresAt: Date.parse('2026-10-15T07:12:00Z') }
+  assert.match(bundlePage(bundleExp, L(bundleExp)), /verfügbar bis 15\. Oktober 2026/)
+  assert.doesNotMatch(bundlePage(BUNDLE, L(BUNDLE)), /verfügbar bis/)
+})
+
+test('sharePage: „In neuem Tab öffnen“ nur bei Bild, Video, Audio, PDF und Text', () => {
+  const cases: Array<[string, string, boolean]> = [
+    ['a.png', 'image/png', true],
+    ['a.mp4', 'video/mp4', true],
+    ['a.mp3', 'audio/mpeg', true],
+    ['a.pdf', 'application/pdf', true],
+    ['a.txt', 'text/plain', true],
+    ['a.zip', 'application/zip', false],
+    ['a.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', false],
+    ['a.xlsx', 'application/vnd.ms-excel', false],
+    ['a.stl', 'model/stl', false],
+    ['setup.exe', 'application/octet-stream', false],
+    ['a.bin', 'application/octet-stream', false]
+  ]
+  for (const [name, mime, expected] of cases) {
+    const meta: ShareMeta = { id: 'abc123', name, mime, size: 10, createdAt: Date.now() }
+    const html = sharePage(meta, '', L(meta))
+    assert.equal(/In neuem Tab öffnen/.test(html), expected, name)
+  }
+})
+
+test('sharePage: Hinweis unter der Vorschau je Art', () => {
+  const isPreviewHint = (name: string, mime: string) => {
+    const meta: ShareMeta = { id: 'abc123', name, mime, size: 10, createdAt: Date.now() }
+    const html = sharePage(meta, '', L(meta))
+    const hint = html.match(/<div class="hint">([\s\S]*?)<\/div>/)![1]
+    assert.match(hint, /Originaldatei, unverändert/)
+    return /Das ist eine Vorschau\./.test(hint)
+  }
+  for (const [n, m] of [['a.docx', 'x'], ['a.csv', 'text/csv'], ['a.txt', 'text/plain'], ['a.zip', 'application/zip'], ['a.pdf', 'application/pdf'], ['a.glb', 'model/gltf-binary']]) {
+    assert.equal(isPreviewHint(n, m), true, n)
+  }
+  for (const [n, m] of [['a.png', 'image/png'], ['a.mp4', 'video/mp4'], ['a.mp3', 'audio/mpeg'], ['a.bin', 'application/octet-stream']]) {
+    assert.equal(isPreviewHint(n, m), false, n)
+  }
+})
+
+test('Seitenkopf: keine Leiste, Marke 22 px als erste Zeile der Spalte', () => {
+  const meta: ShareMeta = { id: 'abc123', name: 'bild.png', mime: 'image/png', size: 10, createdAt: Date.now() }
+  for (const html of [sharePage(meta, '', L(meta)), bundlePage(BUNDLE, L(BUNDLE)), landingPage()]) {
+    assert.doesNotMatch(html, /class="topbar"/)
+    assert.match(html, /<main class="wrap">\s*<div class="brand"><svg width="22" height="22"/)
+  }
+})
+
+test('Vorschau-CSS folgt dem Thema: Tabelle und Text ohne feste Weiß/Schwarz-Blöcke', () => {
+  const css = landingPage().match(/<style>([\s\S]*?)<\/style>/)![1]
+  const rule = (sel: string) => css.match(new RegExp(`\\${sel}\\s*\\{[^}]*\\}`))![0]
+  assert.match(rule('.sheet'), /var\(--surface-card\)/)
+  assert.match(rule('.text'), /var\(--surface-card\)/)
+  assert.doesNotMatch(rule('.text'), /#0e0f13/)
+  // das Word-Blatt bleibt weiß
+  assert.match(rule('.doc'), /#ffffff/)
+})
+
+test('keine Seite enthält <script, auch nicht mit Ablauf und Hinweisen', () => {
+  const meta: ShareMeta = { id: 'abc123', name: 'a<script>.zip', mime: 'application/zip', size: 10, createdAt: Date.now(), expiresAt: Date.now() + 1000 }
+  const all = [
+    sharePage(meta, '', L(meta)),
+    sharePage(BUNDLE, '', L(BUNDLE), { file: BUNDLE.files![0] }),
+    bundlePage({ ...BUNDLE, expiresAt: Date.now() + 1000 }, relayLinks(DEVICE, BUNDLE.id)),
+    landingPage('x')
+  ]
+  for (const html of all) assert.doesNotMatch(html.toLowerCase(), /<script/)
 })

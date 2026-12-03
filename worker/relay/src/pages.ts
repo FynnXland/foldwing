@@ -1,9 +1,10 @@
 // HTML der Worker-eigenen Seiten: Info, Melden, offline, gesperrt, Fehler.
-// Ohne JavaScript, im Stil der Foldwing-Freigabe-Seiten (Farben, Kopfzeile),
+// Ohne JavaScript, im Stil der Foldwing-Freigabe-Seiten (Farben, Marke in der Spalte),
 // Systemschrift statt Geist – die Schriften liegen nur auf den Rechnern der App.
 // Texte aus der Rechtsprüfung; Links und Kontakt kommen aus Worker-Variablen.
 
 import type { Env } from './env'
+import { parseRelayPath } from './ids'
 
 export function escapeHtml(s: string): string {
   return String(s ?? '')
@@ -69,6 +70,22 @@ function emailHtml(email: string): string {
   return `<!--email_off--><code>${escapeHtml(email)}</code><!--email_on-->`
 }
 
+/**
+ * „Noch mal versuchen“: Link auf dieselbe Adresse. Angenommen wird nur ein
+ * geprüfter Relay-Pfad (Seite oder Rohdaten) oder die Info-Seite, nie rohe Eingabe.
+ */
+export function retryPath(path: string | null | undefined): string | null {
+  if (!path) return null
+  if (path === '/_/') return path
+  const rp = parseRelayPath(path)
+  return rp && rp.kind !== 'font' ? rp.path : null
+}
+
+function retryButton(path: string | null | undefined): string {
+  const safe = retryPath(path)
+  return safe ? `\n      <p><a class="btn" href="${escapeHtml(safe)}">Noch mal versuchen</a></p>` : ''
+}
+
 /** Datum auf Deutsch, z. B. „3. November 2026“. */
 export function formatDate(ms: number): string {
   try {
@@ -84,15 +101,16 @@ export function formatDate(ms: number): string {
 }
 
 // Gleiche Papierflieger-Marke wie in der App (src/main/brand.ts), mit eigener Kachel.
-const LOGO_SVG = `<svg width="26" height="26" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="120" height="120" rx="26" fill="#2563eb"/><path d="M106 18 L8 56 L42 70 L64 77 Z" fill="#ffffff"/><path d="M106 18 L64 77 L58 110 Z" fill="#c3d6ff"/><path d="M42 70 L64 77 L58 110 Z" fill="#1a3d9c"/></svg>`
+const LOGO_SVG = `<svg width="22" height="22" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><rect width="120" height="120" rx="26" fill="#2563eb"/><path d="M106 18 L8 56 L42 70 L64 77 Z" fill="#ffffff"/><path d="M106 18 L64 77 L58 110 Z" fill="#c3d6ff"/><path d="M42 70 L64 77 L58 110 Z" fill="#1a3d9c"/></svg>`
 
-/* Dieselben Farb-Token wie die Freigabe-Seiten der App (src/main/pages.ts). */
+/* Dieselben Farb-Token und Maße wie die Freigabe-Seiten der App (src/main/pages.ts). */
 const CSS = `
   :root {
-    --accent: #2e6ff2; --accent-hover: #1f57d6; --accent-soft: #eef4ff;
+    --accent: #2563eb; --accent-hover: #1d4fd0; --accent-soft: #eef4ff; --accent-text: #1d4fd0;
+    --on-accent: #ffffff; --focus: #2563eb;
     --bg-base: #f6f8fa; --surface-card: #ffffff;
     --border-subtle: #e5e9ee; --border-default: #d8dee6;
-    --text-primary: #151a20; --text-secondary: #4c5763; --text-tertiary: #6b7684;
+    --text-primary: #151a20; --text-secondary: #4c5763; --text-tertiary: #5d6875;
     --shadow-md: 0 4px 12px rgba(21,26,32,.07), 0 1px 3px rgba(21,26,32,.06);
     --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
     --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
@@ -100,10 +118,11 @@ const CSS = `
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --accent: #5c86f8; --accent-hover: #8fb0ff; --accent-soft: rgba(46,111,242,.18);
+      --accent: #5c86f8; --accent-hover: #8fb0ff; --accent-soft: rgba(37,99,235,.2); --accent-text: #8fb0ff;
+      --on-accent: #0c0f13; --focus: #8fb0ff;
       --bg-base: #0c0f13; --surface-card: #151a20;
       --border-subtle: rgba(255,255,255,.07); --border-default: rgba(255,255,255,.12);
-      --text-primary: #eef1f5; --text-secondary: #98a2b0; --text-tertiary: #8a94a2;
+      --text-primary: #eef1f5; --text-secondary: #a3acb8; --text-tertiary: #8a94a2;
       --shadow-md: 0 4px 14px rgba(0,0,0,.5), 0 1px 3px rgba(0,0,0,.4);
       color-scheme: dark;
     }
@@ -113,21 +132,17 @@ const CSS = `
     margin: 0; min-height: 100vh; background: var(--bg-base); color: var(--text-primary);
     font-family: var(--font-sans); font-size: 15px; line-height: 1.6;
   }
-  .topbar {
-    display: flex; align-items: center; height: 60px; padding: 0 24px;
-    border-bottom: 1px solid var(--border-subtle); background: var(--surface-card);
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+  .wrap { max-width: 680px; margin: 0 auto; padding: 24px 20px 48px; }
+  .brand {
+    display: inline-flex; align-items: center; gap: 10px; min-height: 44px; margin-bottom: 12px;
+    color: var(--text-primary); text-decoration: none;
   }
-  .brand { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; }
-  .brand__logo { width: 26px; height: 26px; display: grid; flex-shrink: 0; }
-  .brand__name { font-size: 19px; font-weight: 600; letter-spacing: -0.02em; }
-  .wrap { max-width: 680px; margin: 0 auto; padding: 32px 20px 48px; }
+  .brand svg { display: block; flex-shrink: 0; }
+  .brand__name { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
   .card {
     background: var(--surface-card); border: 1px solid var(--border-subtle);
     border-radius: 16px; box-shadow: var(--shadow-md); padding: 28px 30px;
-  }
-  .eyebrow {
-    font-family: var(--font-mono); font-size: 11px; text-transform: uppercase;
-    letter-spacing: .06em; color: var(--text-tertiary); margin: 0 0 6px;
   }
   h1 { margin: 0 0 12px; font-size: 24px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.25; }
   h2 { margin: 22px 0 6px; font-size: 16px; font-weight: 600; }
@@ -136,28 +151,29 @@ const CSS = `
   ol { margin: 0 0 12px; padding-left: 22px; }
   li { margin: 2px 0; }
   strong { color: var(--text-primary); font-weight: 600; }
-  a { color: var(--accent); }
+  a { color: var(--accent-text); }
   a:hover { color: var(--accent-hover); }
   code {
-    font-family: var(--font-mono); font-size: 13px; word-break: break-all;
+    font-family: var(--font-mono); font-size: 13px; word-break: break-all; user-select: all;
     background: var(--accent-soft); padding: 2px 6px; border-radius: 6px; color: var(--text-primary);
   }
   .btn {
-    display: inline-flex; align-items: center; height: 42px; padding: 0 18px; margin: 4px 0 12px;
-    border-radius: 12px; background: var(--accent); color: #ffffff; font-weight: 500;
-    text-decoration: none;
+    display: inline-flex; align-items: center; justify-content: center; height: 44px; padding: 0 16px;
+    margin: 4px 0 12px; border-radius: 10px; background: var(--accent); color: var(--on-accent);
+    font-size: 15px; font-weight: 600; line-height: 1; text-decoration: none;
   }
-  .btn:hover { background: var(--accent-hover); color: #ffffff; }
-  .foot { color: var(--text-tertiary); font-size: 12.5px; margin-top: 26px; text-align: center; }
-  .foot a { color: var(--text-tertiary); text-decoration: none; }
-  .foot a:hover { text-decoration: underline; }
-  @media (prefers-color-scheme: dark) { .btn, .btn:hover { color: #0c0f13; } }
+  .btn:hover { background: var(--accent-hover); color: var(--on-accent); }
+  .foot { color: var(--text-tertiary); font-size: 13px; margin-top: 20px; text-align: center; line-height: 1.8; }
+  .foot a {
+    display: inline-block; padding: 10px 6px; color: var(--text-tertiary);
+    text-decoration: underline; text-underline-offset: 2px;
+  }
+  .foot a:hover { color: var(--text-primary); }
   @media (max-width: 620px) {
-    .topbar { padding: 0 16px; }
-    .wrap { padding: 20px 12px 36px; }
+    .wrap { padding: 16px 12px 36px; }
     .card { padding: 22px 18px; border-radius: 12px; }
     h1 { font-size: 21px; }
-    .btn { width: 100%; justify-content: center; }
+    .btn { width: 100%; }
   }
 `
 
@@ -181,10 +197,8 @@ function layout(ctx: PageCtx, title: string, body: string, token?: string | null
 <title>${escapeHtml(title)}</title>
 <style>${CSS}</style>
 </head><body>
-  <header class="topbar">
-    <a class="brand" href="/_/"><span class="brand__logo">${LOGO_SVG}</span><span class="brand__name">Foldwing</span></a>
-  </header>
   <main class="wrap">
+    <a class="brand" href="/_/">${LOGO_SVG}<span class="brand__name">Foldwing</span></a>
     <div class="card">
 ${body}
     </div>
@@ -208,9 +222,8 @@ export function infoPage(ctx: PageCtx): string {
   return layout(
     ctx,
     `Über ${ctx.host}`,
-    `      <div class="eyebrow">Über ${h}</div>
-      <h1>Dateien teilen, die bei dir bleiben</h1>
-      <p>${h} ist der Relay für Foldwing, eine kostenlose Open-Source-App für Windows und
+    `      <h1>Über ${h}</h1>
+      <p>Dateien teilen, die bei dir bleiben. ${h} ist der Relay für Foldwing, eine kostenlose Open-Source-App für Windows und
       Linux. Du ziehst eine Datei in die App und bekommst einen Link. Wer ihn öffnet, lädt die Datei
       direkt von deinem Rechner.</p>
       <p>Der Relay reicht dabei nur durch. Er speichert keine Dateien und schaut nicht hinein. Er merkt
@@ -275,8 +288,7 @@ export function reportPage(ctx: PageCtx, token: string | null): string {
   return layout(
     ctx,
     'Link melden',
-    `      <div class="eyebrow">Melden</div>
-      <h1>Link melden</h1>
+    `      <h1>Link melden</h1>
       <p>Du bist über einen Link hier auf etwas gestoßen, das gegen das Gesetz verstößt? Schreib mir.
       Ich prüfe jede Meldung selbst und sperre den Link, wenn sie zutrifft.</p>
       ${reported}
@@ -289,6 +301,7 @@ export function reportPage(ctx: PageCtx, token: string | null): string {
         <li>deinen Namen und deine Mailadresse,</li>
         <li>den Satz: „Ich bin in gutem Glauben überzeugt, dass meine Angaben richtig und vollständig sind.“</li>
       </ol>
+      <p>Ich bestätige dir den Eingang und schreibe dir, was ich entschieden habe.</p>
       <p>Geht es um deine eigenen Rechte, etwa an einem Foto oder Film, sag kurz dazu, wie du sie
       belegen kannst.</p>
 
@@ -302,14 +315,13 @@ export function reportPage(ctx: PageCtx, token: string | null): string {
   )
 }
 
-export function offlinePage(ctx: PageCtx, token: string | null): string {
+export function offlinePage(ctx: PageCtx, token: string | null, retry?: string | null): string {
   return layout(
     ctx,
     'Gerade nicht erreichbar',
-    `      <div class="eyebrow">Nicht erreichbar</div>
-      <h1>Der Rechner, auf dem diese Datei liegt, ist gerade nicht online.</h1>
+    `      <h1>Der Rechner, auf dem diese Datei liegt, ist gerade nicht online.</h1>
       <p>Die Datei liegt nicht hier, sondern direkt bei der Person, die sie geteilt hat. Versuch es
-      später noch mal oder sag ihr Bescheid.</p>`,
+      später noch mal oder sag ihr Bescheid.</p>${retryButton(retry)}`,
     token
   )
 }
@@ -332,15 +344,17 @@ export function blockedPage(
   const link = escapeHtml(`${ctx.origin}/${token}`)
   const objection = op.email
     ? `<p>Hast du den Link geteilt und hältst die Sperre für falsch? Schreib mir an ${emailHtml(op.email)}
-      und nenn diesen Link: <code>${link}</code>. Ich schaue es mir noch einmal an.</p>`
+      und nenn diesen Link: <code>${link}</code>. Ich schaue es mir noch einmal an. Der Weg zu den
+      Gerichten steht dir außerdem offen.</p>`
     : `<p>Hast du den Link geteilt und hältst die Sperre für falsch? Schreib dem Betreiber und nenn
-      diesen Link: <code>${link}</code>. Ich schaue es mir noch einmal an.</p>`
+      diesen Link: <code>${link}</code>. Ich schaue es mir noch einmal an. Der Weg zu den
+      Gerichten steht dir außerdem offen.</p>`
   return layout(
     ctx,
     'Link gesperrt',
-    `      <div class="eyebrow">Gesperrt</div>
-      <h1>Dieser Link wurde gesperrt.</h1>
-      <p>Ich habe ihn ${when}gesperrt.${why}</p>
+    `      <h1>Dieser Link wurde gesperrt.</h1>
+      <p>Ich habe ihn ${when}nach einem Hinweis gesperrt.${why} Das habe ich selbst entschieden, kein
+      Programm; Grundlage sind das Gesetz und die ${linkOr('Regeln', op.terms)} für diese Seite.</p>
       ${objection}`,
     null
   )
@@ -350,9 +364,8 @@ export function notFoundPage(ctx: PageCtx): string {
   return layout(
     ctx,
     'Nicht gefunden',
-    `      <div class="eyebrow">Nicht gefunden</div>
-      <h1>Hier ist nichts.</h1>
-      <p>Diese Adresse gibt es nicht. Schau nach, ob der Link vollständig ist – er ist ziemlich
+    `      <h1>Hier ist nichts.</h1>
+      <p>Diese Adresse gibt es nicht. Schau nach, ob der Link vollständig ist. Er ist ziemlich
       lang, da geht beim Kopieren schnell ein Stück verloren.</p>`
   )
 }
@@ -361,40 +374,36 @@ export function methodPage(ctx: PageCtx): string {
   return layout(
     ctx,
     'Geht nicht',
-    `      <div class="eyebrow">Geht nicht</div>
-      <h1>Das geht hier nicht.</h1>
+    `      <h1>Das geht hier nicht.</h1>
       <p>Diese Adresse kann man nur öffnen, nicht beschreiben.</p>`
   )
 }
 
-export function badGatewayPage(ctx: PageCtx, token: string | null): string {
+export function badGatewayPage(ctx: PageCtx, token: string | null, retry?: string | null): string {
   return layout(
     ctx,
     'Fehler',
-    `      <div class="eyebrow">Fehler</div>
-      <h1>Da ist etwas schiefgelaufen.</h1>
-      <p>Der Rechner, auf dem die Datei liegt, hat eine Antwort geschickt, mit der wir nichts
-      anfangen können. Versuch es später noch mal.</p>`,
+    `      <h1>Da ist etwas schiefgelaufen.</h1>
+      <p>Der Rechner, auf dem die Datei liegt, hat eine Antwort geschickt, mit der ich nichts
+      anfangen kann. Versuch es später noch mal.</p>${retryButton(retry)}`,
     token
   )
 }
 
-export function unavailablePage(ctx: PageCtx): string {
+export function unavailablePage(ctx: PageCtx, retry?: string | null): string {
   return layout(
     ctx,
     'Kurz nicht erreichbar',
-    `      <div class="eyebrow">Kurz nicht erreichbar</div>
-      <h1>Gerade klemmt es hier.</h1>
-      <p>Das liegt nicht an dir und nicht an der Datei. Versuch es in ein paar Minuten noch mal.</p>`
+    `      <h1>Gerade klemmt es hier.</h1>
+      <p>Das liegt nicht an dir und nicht an der Datei. Versuch es in ein paar Minuten noch mal.</p>${retryButton(retry)}`
   )
 }
 
-export function tooManyPage(ctx: PageCtx): string {
+export function tooManyPage(ctx: PageCtx, retry?: string | null): string {
   return layout(
     ctx,
     'Zu viele Aufrufe',
-    `      <div class="eyebrow">Langsam</div>
-      <h1>Das waren gerade sehr viele Aufrufe.</h1>
-      <p>Warte einen Moment und lade die Seite dann neu.</p>`
+    `      <h1>Das waren gerade sehr viele Aufrufe.</h1>
+      <p>Warte einen Moment und versuch es dann noch mal.</p>${retryButton(retry)}`
   )
 }

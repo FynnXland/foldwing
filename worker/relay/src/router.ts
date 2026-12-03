@@ -87,7 +87,7 @@ export function createWorker(opts: WorkerOptions = {}): RelayWorker {
       (rp.kind !== 'font' &&
         ((await overLimit(env.DEVICE_LIMITER, [`d:${rp.device}`])) ||
           (await overLimit(env.LINK_LIMITER, [`l:${rp.token}`]))))
-    if (limited) return html(request, tooManyPage(ctx), 429, { 'Retry-After': '30' })
+    if (limited) return html(request, tooManyPage(ctx, rp.path), 429, { 'Retry-After': '30' })
 
     const store = makeStore(env)
     let { info, cached } = await lookup(store, rp, false)
@@ -95,7 +95,7 @@ export function createWorker(opts: WorkerOptions = {}): RelayWorker {
 
     if (rp.kind === 'raw') {
       const origin = originOf(info)
-      if (!origin) return html(request, offlinePage(ctx, rp.token), 503, { 'Retry-After': '60' })
+      if (!origin) return html(request, offlinePage(ctx, rp.token, rp.path), 503, { 'Retry-After': '60' })
       // Pfad und Query sind geprüft bzw. gehen unverändert mit; das Ziel ist immer
       // genau der Tunnel dieses Geräts. CORS, damit der 3D-Betrachter (Sandbox, leere
       // Herkunft) der Weiterleitung folgen darf; den Inhalt liefert ohnehin der Tunnel.
@@ -110,7 +110,7 @@ export function createWorker(opts: WorkerOptions = {}): RelayWorker {
         if (upstream) {
           const verdict = shapeResponse(request, rp, upstream)
           if ('ok' in verdict) return verdict.ok
-          if ('bad' in verdict) return html(request, badGatewayPage(ctx, rp.token), 502)
+          if ('bad' in verdict) return html(request, badGatewayPage(ctx, rp.token, rp.path), 502)
         }
       }
       // Nicht erreichbar. Kam die Adresse aus dem Zwischenspeicher, kann sie veraltet
@@ -121,7 +121,7 @@ export function createWorker(opts: WorkerOptions = {}): RelayWorker {
       if (!isBlocked(info) && originOf(info) === origin) break
     }
     if (isBlocked(info)) return html(request, blockedPage(ctx, rp.token, info.block), 451)
-    return html(request, offlinePage(ctx, rp.token), 503, { 'Retry-After': '60' })
+    return html(request, offlinePage(ctx, rp.token, rp.path), 503, { 'Retry-After': '60' })
   }
 
   async function route(request: Request, env: Env, ctx: PageCtx): Promise<Response> {
@@ -171,7 +171,7 @@ export function createWorker(opts: WorkerOptions = {}): RelayWorker {
       } catch {
         // Kein Stacktrace nach außen, keine Logs (Observability ist aus).
         if (url.pathname.startsWith('/_/api/')) return apiError('unavailable', 503)
-        return html(request, unavailablePage(ctx), 503, { 'Retry-After': '60' })
+        return html(request, unavailablePage(ctx, url.pathname), 503, { 'Retry-After': '60' })
       }
     },
 

@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { createWorker, D1Store, type Store, type Lookup, type DeviceRecord } from '../worker/relay/src/index'
 import { parseRelayPath, tokenFromInput, isTunnelUrl } from '../worker/relay/src/ids'
+import { retryPath } from '../worker/relay/src/pages'
 import { normalizeType, isSafeInline, filenameParam } from '../worker/relay/src/proxy'
 import { sha256hex, constantTimeEqual } from '../worker/relay/src/security'
 // @ts-ignore – reines JS-Modul ohne Typen
@@ -850,7 +851,8 @@ test('seiten: / leitet auf /_/, Info-Seite mit den Texten und Betreiber-Links', 
   const html = await res.text()
   assertNoScript(html)
   assert.match(html, /<title>Über share\.example\.com<\/title>/)
-  assert.match(html, /Dateien teilen, die bei dir bleiben/)
+  assert.match(html, /<h1>Über share\.example\.com<\/h1>/)
+  assert.match(html, /Dateien teilen, die bei dir bleiben\. share\.example\.com ist der Relay/)
   assert.match(html, /Er speichert keine Dateien und schaut nicht hinein\./)
   assert.match(html, /href="https:\/\/example\.com\/impressum"/)
   assert.match(html, /href="https:\/\/example\.com\/datenschutz"/)
@@ -941,7 +943,9 @@ test('seiten: 451 zeigt Grund und Datum (escaped) und wie man widerspricht', asy
   const html = await res.text()
   assertNoScript(html)
   assert.match(html, /Dieser Link wurde gesperrt\./)
-  assert.match(html, /Ich habe ihn am 3\. November 2026 gesperrt\. Grund: &lt;b&gt;Schadsoftware&lt;\/b&gt;\./)
+  assert.match(html, /Ich habe ihn am 3\. November 2026 nach einem Hinweis gesperrt\. Grund: &lt;b&gt;Schadsoftware&lt;\/b&gt;\./)
+  assert.match(html, /Das habe ich selbst entschieden, kein\s+Programm; Grundlage sind das Gesetz und die <a href="https:\/\/example\.com\/regeln">Regeln<\/a> für diese Seite\./)
+  assert.match(html, /Der Weg zu den\s+Gerichten steht dir außerdem offen\./)
   assert.doesNotMatch(html, /<b>Schadsoftware/)
   assert.match(html, /hältst die Sperre für falsch\? Schreib mir an <!--email_off--><code>abuse@example\.com<\/code>/)
   assert.match(html, new RegExp(`<code>https://share\\.example\\.com/${T}</code>`))
@@ -951,7 +955,7 @@ test('seiten: 451 zeigt Grund und Datum (escaped) und wie man widerspricht', asy
   await online(t2.store)
   Object.assign(t2.store.devices.get(D)!, { blocked: true, blockReason: 'Verstoß gegen die Regeln' })
   const html2 = await (await t2.call(`/${T}`)).text()
-  assert.match(html2, /Ich habe ihn gesperrt\. Grund: Verstoß gegen die Regeln\./)
+  assert.match(html2, /Ich habe ihn nach einem Hinweis gesperrt\. Grund: Verstoß gegen die Regeln\./)
 })
 
 test('seiten: 404, 405, HEAD und robots.txt', async () => {
@@ -1123,4 +1127,64 @@ test('moderate: Eingaben werden streng geprüft', () => {
   const dev = buildSql('block', parseTarget(D), categoryText('regeln'), 1234)
   assert.match(dev, /blocked_at = excluded\.blocked_at/)
   assert.match(dev, /1234, 1, 'Verstoß gegen die Regeln', 1234\)/)
+})
+
+test('seiten: Melde-Seite sagt, dass der Eingang bestätigt wird', async () => {
+  const t = setup()
+  const html = await (await t.call(`/_/melden?l=${T}`)).text()
+  assert.match(html, /Ich bestätige dir den Eingang und schreibe dir, was ich entschieden habe\./)
+})
+
+test('seiten: keine Großbuchstaben-Zeile über den Überschriften, Marke in der Spalte', async () => {
+  const t = setup()
+  await online(t.store)
+  const pages = [
+    await (await t.call('/_/')).text(),
+    await (await t.call(`/_/melden?l=${T}`)).text(),
+    await (await t.call('/_/gibt-es-nicht')).text(),
+    await (await t.call(`/${T}`)).text() // Tunnel antwortet nicht: 503 offline
+  ]
+  for (const html of pages) {
+    assert.doesNotMatch(html, /class="eyebrow"|text-transform/)
+    assert.doesNotMatch(html, /class="topbar"/)
+    assert.match(html, /<main class="wrap">\s*<a class="brand" href="\/_\/">/)
+    assertNoScript(html)
+  }
+})
+
+test('seiten: „Noch mal versuchen“ zeigt nur auf den eigenen, geprüften Pfad', async () => {
+  const t = setup()
+  // nicht erreichbar: Seite und Rohdaten
+  for (const p of [`/${T}`, `/${T}/d`, `/${T}/abc123`]) {
+    const html = await (await t.call(p)).text()
+    const hrefs = [...html.matchAll(/<a class="btn" href="([^"]*)">Noch mal versuchen<\/a>/g)].map((m) => m[1])
+    assert.deepEqual(hrefs, [p])
+  }
+  // zu viele Aufrufe
+  const deny = { limit: async () => ({ success: false }) }
+  const limited = await t.worker.fetch(new Request(BASE + `/${T}`), { ...t.env, PROXY_LIMITER: deny })
+  assert.equal(limited.status, 429)
+  assert.match(await limited.text(), new RegExp(`href="/${T}">Noch mal versuchen`))
+  // Fehler in der Datenbank: Seite „kurz nicht erreichbar“
+  const store = new FakeStore()
+  store.lookup = async () => {
+    throw new Error('x')
+  }
+  const broken = createWorker({ store: () => store })
+  const res = await broken.fetch(new Request(`${BASE}/${T}?x="><b>`), { DB: null as never })
+  assert.equal(res.status, 503)
+  const text = await res.text()
+  assert.match(text, new RegExp(`<a class="btn" href="/${T}">Noch mal versuchen</a>`))
+  assert.doesNotMatch(text, /<b>|\?x=/)
+  // Seiten ohne Weg zurück (404, 451) bekommen keinen Knopf
+  assert.doesNotMatch(await (await t.call('/_/gibt-es-nicht')).text(), /Noch mal versuchen/)
+})
+
+test('seiten: retryPath nimmt nur Relay-Pfade und die Info-Seite', () => {
+  assert.equal(retryPath(`/${T}`), `/${T}`)
+  assert.equal(retryPath(`/${T}/abc123/d`), `/${T}/abc123/d`)
+  assert.equal(retryPath('/_/'), '/_/')
+  for (const bad of [null, undefined, '', '//evil.example/x', 'https://evil.example/', `/${T}/../x`, `/${T}"onclick="x`, '/_/melden', `/${T}/_font/Geist-Variable.woff2`, `/${T}?a=b`]) {
+    assert.equal(retryPath(bad), null, String(bad))
+  }
 })

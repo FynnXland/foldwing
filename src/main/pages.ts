@@ -20,11 +20,14 @@ function formatBytes(bytes: number): string {
 }
 
 /** Die Marke im Seitenkopf (Papierflieger auf blauer Kachel, siehe brand.ts). */
-const LOGO_SVG = logoSvg(28)
+const LOGO_SVG = logoSvg(22)
 
 const ICON_DOWNLOAD = `<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v13"/><path d="M8 12l4 4 4-4"/><path d="M4 19v1a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-1"/></svg>`
 
 const ICON_ALERT = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.5h.01"/></svg>`
+
+const ICON_ARROW_LEFT = lineIcon('M19 12H5|M11 6l-6 6 6 6', 16)
+const ICON_CHEVRON = lineIcon('M9 6l6 6-6 6', 18)
 
 const ICON_EYE = `<svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>`
 
@@ -155,17 +158,12 @@ const BASE_CSS = `
   }
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
 
-  /* Kopfzeile mit Marke */
-  .topbar {
-    display: flex; align-items: center;
-    height: 56px; padding: 0 24px;
-    border-bottom: 1px solid var(--border-subtle); background: var(--surface-card);
-  }
-  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  /* Marke als erste Zeile der Inhaltsspalte */
+  .brand { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 24px; }
   .brand svg { display: block; flex-shrink: 0; }
-  .brand__name { font-size: 17px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
+  .brand__name { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
 
-  .wrap { max-width: 780px; margin: 0 auto; padding: 32px 20px 48px; }
+  .wrap { max-width: 780px; margin: 0 auto; padding: 28px 20px 48px; }
 
   /* Titelzeile: wer, Dateiname, Meta + Aktionen */
   .head {
@@ -258,16 +256,16 @@ const BASE_CSS = `
   .doc td, .doc th { border: 1px solid #ccc; padding: 5px 9px; }
 
   /* Tabelle (Excel/CSV) */
-  .sheet { background: #ffffff; color: #1a1a1a; max-height: 80vh; overflow: auto; padding: 8px 8px 16px; }
-  .sheet__name { font-weight: 600; padding: 12px 8px 6px; color: #333; }
-  .sheet__more { padding: 10px 8px; color: #555; font-size: 13px; }
+  .sheet { background: var(--surface-card); color: var(--text-primary); max-height: 80vh; overflow: auto; padding: 8px 8px 16px; }
+  .sheet__name { font-weight: 600; padding: 12px 8px 6px; color: var(--text-primary); }
+  .sheet__more { padding: 10px 8px; color: var(--text-secondary); font-size: 13px; }
   .sheet table { border-collapse: collapse; font-size: 13px; width: max-content; font-family: var(--font-mono); }
-  .sheet td, .sheet th { border: 1px solid #d0d0d0; padding: 4px 9px; white-space: nowrap; }
-  .sheet tr:first-child td { background: #f3f5f9; font-weight: 600; }
+  .sheet td, .sheet th { border: 1px solid var(--border-default); padding: 4px 9px; white-space: nowrap; }
+  .sheet tr:first-child td { background: var(--bg-subtle); font-weight: 600; }
 
   /* Text/Code */
   .text {
-    margin: 0; background: #0e0f13; color: #d5d8e0; padding: 20px 22px;
+    margin: 0; background: var(--surface-card); color: var(--text-primary); padding: 20px 22px;
     max-height: 80vh; overflow: auto; text-align: left;
     white-space: pre-wrap; word-break: break-word;
     font-family: var(--font-mono); font-size: 13px; line-height: 1.5;
@@ -286,8 +284,11 @@ const BASE_CSS = `
   }
   .warnbox svg { flex-shrink: 0; margin-top: 2px; }
   .warnbox strong { font-weight: 600; }
-  .foot { color: var(--text-tertiary); font-size: 12.5px; margin-top: 28px; text-align: center; line-height: 1.8; }
-  .foot__link { color: var(--text-tertiary); text-decoration: underline; text-underline-offset: 2px; }
+  .foot { color: var(--text-tertiary); font-size: 13px; margin-top: 20px; text-align: center; line-height: 1.8; }
+  .foot__link {
+    display: inline-block; padding: 10px 6px; color: var(--text-tertiary);
+    text-decoration: underline; text-underline-offset: 2px;
+  }
   .foot__link:hover { color: var(--text-primary); }
   .empty { text-align: center; padding: 52px 24px; color: var(--text-secondary); line-height: 1.6; }
   .empty__title { margin: 0 0 6px; font-size: 18px; font-weight: 600; color: var(--text-primary); }
@@ -297,14 +298,23 @@ const BASE_CSS = `
 
   /* Zurück-Link über dem Titel (Einzelansicht innerhalb einer Sammlung) */
   .backlink {
-    display: inline-block; margin-bottom: 14px; text-decoration: none;
-    color: var(--text-secondary); font-size: 14px;
+    display: inline-flex; align-items: center; gap: 6px; padding: 12px 0; margin-bottom: 4px;
+    text-decoration: none; color: var(--text-secondary); font-size: 14px;
   }
+  .backlink svg { flex-shrink: 0; }
   .backlink:hover { color: var(--accent-text); text-decoration: underline; }
 
   .files { list-style: none; margin: 0; padding: 0; }
   .files li + li { border-top: 1px solid var(--border-subtle); }
-  .frow { display: flex; align-items: center; gap: 14px; padding: 12px 16px; }
+  .frow { display: flex; align-items: center; }
+  /* Die ganze Zeile ist ein Link auf die Vorschau; der Download-Knopf daneben ist ein eigenes Ziel. */
+  .frow__main {
+    flex: 1 1 auto; min-width: 0; min-height: 56px; display: flex; align-items: center; gap: 14px;
+    padding: 12px 8px 12px 16px; color: inherit; text-decoration: none;
+  }
+  .frow__main:hover { background: var(--bg-subtle); }
+  .frow__go { flex-shrink: 0; color: var(--text-tertiary); display: grid; }
+  .frow__main:hover .frow__go { color: var(--accent-text); }
   .frow__thumb {
     width: 56px; height: 56px; flex-shrink: 0; border-radius: 10px; overflow: hidden;
     display: grid; place-items: center;
@@ -322,14 +332,11 @@ const BASE_CSS = `
   .frow--audio { --tile-color: var(--kind-audio); }
   .frow--model { --tile-color: var(--kind-model); }
   .frow__body { flex: 1 1 auto; min-width: 0; }
-  .frow__name {
-    color: var(--text-primary); text-decoration: none;
-    font-size: 15px; font-weight: 500; word-break: break-word;
-  }
-  .frow__name:hover { color: var(--accent-text); text-decoration: underline; }
-  .frow__meta { color: var(--text-secondary); font-size: 13px; margin-top: 3px; }
+  .frow__name { display: block; color: var(--text-primary); font-size: 15px; font-weight: 500; word-break: break-word; }
+  .frow__main:hover .frow__name { color: var(--accent-text); }
+  .frow__meta { display: block; color: var(--text-secondary); font-size: 13px; margin-top: 3px; }
   .frow__dl {
-    flex-shrink: 0; width: 44px; height: 44px; border-radius: 10px;
+    flex-shrink: 0; width: 44px; height: 44px; border-radius: 10px; margin: 0 16px 0 4px;
     display: grid; place-items: center; text-decoration: none;
     color: var(--text-secondary); background: var(--surface-card);
     border: 1px solid var(--border-control);
@@ -338,8 +345,7 @@ const BASE_CSS = `
 
   /* Kleine Bildschirme (Handy) */
   @media (max-width: 620px) {
-    .topbar { padding: 0 16px; }
-    .wrap { padding: 20px 16px 36px; }
+    .wrap { padding: 16px 16px 36px; }
     .card { border-radius: 12px; }
     .fname { font-size: 21px; }
     .head { align-items: stretch; flex-direction: column; }
@@ -348,15 +354,14 @@ const BASE_CSS = `
     .pdf { height: 70vh; }
     .model__frame { height: 60vh; }
     .doc { padding: 20px 18px; }
-    .frow { gap: 11px; padding: 10px 12px; }
+    .frow__main { gap: 11px; padding: 10px 4px 10px 12px; }
+    .frow__dl { margin-right: 12px; }
     .frow__thumb { width: 44px; height: 44px; }
     .frow__name { font-size: 14.5px; }
   }
 `
 
-const TOPBAR_HTML = `<header class="topbar">
-  <div class="brand">${LOGO_SVG}<span class="brand__name">${escapeHtml(APP_NAME)}</span></div>
-</header>`
+const BRAND_HTML = `<div class="brand">${LOGO_SVG}<span class="brand__name">${escapeHtml(APP_NAME)}</span></div>`
 
 /** Dateitypen, die beim Ausführen Schaden anrichten können: nur Hinweis, kein Block. */
 const EXECUTABLE_EXTS = new Set([
@@ -381,7 +386,7 @@ function warnBox(text: string): string {
 const TRUST_HINT =
   'Öffne sie nur, wenn du die Person kennst, die sie dir geschickt hat, und damit gerechnet hast.'
 
-/** Datum der Freigabe, ohne Sekunden („4. November 2026, 00:19“). */
+/** Datum der Freigabe, ohne Sekunden („4. November 2026 um 00:19“). */
 function formatDate(ts: number): string {
   return new Date(ts).toLocaleString('de-DE', {
     day: 'numeric',
@@ -425,11 +430,21 @@ function layout(title: string, links: Pick<ShareLinks, 'fontBase'>, body: string
 <title>${title}</title>
 <style>${fontCss(links.fontBase)}${BASE_CSS}</style>
 </head><body>
-  ${TOPBAR_HTML}
   <main class="wrap">
+    ${BRAND_HTML}
     ${body}
   </main>
 </body></html>`
+}
+
+/** Arten, deren Ansicht nur ein Abbild ist (nicht die Datei selbst). */
+const PREVIEW_IS_RENDERING = new Set<Kind>(['doc', 'sheet', 'text', 'zip', 'pdf', 'model'])
+/** Arten, die der Browser selbst anzeigt; nur dort ist „In neuem Tab öffnen“ kein zweiter Download. */
+const OPENS_IN_TAB = new Set<Kind>(['image', 'video', 'audio', 'pdf', 'text'])
+
+/** Ablauf der Freigabe für die Meta-Zeile; bei permanenten Freigaben nichts. */
+function expiryMeta(meta: ShareMeta): string {
+  return meta.expiresAt ? ` · verfügbar bis ${formatDate(meta.expiresAt)}` : ''
 }
 
 /**
@@ -453,8 +468,15 @@ export function sharePage(
   const execWarning = isExecutable(rawName)
     ? warnBox(`<strong>Diese Datei ist ausführbar, also ein Programm.</strong> ${TRUST_HINT}`)
     : ''
+  const kind = detectKind(rawName, mime)
   const back = part
-    ? `<a class="backlink" href="${escapeHtml(links.page())}">← Zurück zu allen Dateien</a>`
+    ? `<a class="backlink" href="${escapeHtml(links.page())}">${ICON_ARROW_LEFT}Zurück zu allen Dateien</a>`
+    : ''
+  const hint = PREVIEW_IS_RENDERING.has(kind)
+    ? `${ICON_EYE}<span>Das ist eine Vorschau. Beim Herunterladen bekommst du die Originaldatei, unverändert und in voller Qualität.</span>`
+    : `${ICON_DOWNLOAD}<span>Beim Herunterladen bekommst du die Originaldatei, unverändert.</span>`
+  const openTab = OPENS_IN_TAB.has(kind)
+    ? `\n        <a class="btn" href="${fileUrl}" target="_blank">In neuem Tab öffnen</a>`
     : ''
 
   return layout(
@@ -465,18 +487,17 @@ export function sharePage(
       <div>
         <div class="eyebrow">Für dich geteilt</div>
         <h1 class="fname">${name}</h1>
-        <div class="meta">${formatBytes(size)} · ${kindLabel(rawName, detectKind(rawName, mime))} · ${formatDate(
+        <div class="meta">${kindLabel(rawName, kind)} · ${formatBytes(size)} · ${formatDate(
           meta.createdAt
-        )}</div>
+        )}${expiryMeta(meta)}</div>
       </div>
       <div class="head__actions">
-        <a class="btn btn--primary" href="${fileUrl}?dl=1" download>${ICON_DOWNLOAD} Herunterladen</a>
-        <a class="btn" href="${fileUrl}" target="_blank">In neuem Tab öffnen</a>
+        <a class="btn btn--primary" href="${fileUrl}?dl=1" download>${ICON_DOWNLOAD} Herunterladen</a>${openTab}
       </div>
     </div>
     ${execWarning}
     <div class="card">${preview}</div>
-    <div class="hint">${ICON_EYE}<span>Das ist eine Vorschau. Beim Herunterladen bekommst du die Originaldatei, unverändert und in voller Qualität.</span></div>
+    <div class="hint">${hint}</div>
     ${footer(links)}`
   )
 }
@@ -495,11 +516,14 @@ function bundleRow(links: ShareLinks, file: ShareFile): string {
       : lineIcon(KIND_SHAPES[kind], 24)
   return `<li>
         <div class="frow frow--${kind}">
-          <span class="frow__thumb">${thumb}</span>
-          <div class="frow__body">
-            <a class="frow__name" href="${escapeHtml(links.page(file.fid))}">${name}</a>
-            <div class="frow__meta">${formatBytes(file.size)} · ${kindLabel(file.name, kind)}</div>
-          </div>
+          <a class="frow__main" href="${escapeHtml(links.page(file.fid))}">
+            <span class="frow__thumb">${thumb}</span>
+            <span class="frow__body">
+              <span class="frow__name">${name}</span>
+              <span class="frow__meta">${kindLabel(file.name, kind)} · ${formatBytes(file.size)}</span>
+            </span>
+            <span class="frow__go">${ICON_CHEVRON}</span>
+          </a>
           <a class="frow__dl" href="${fileUrl}?dl=1" download title="${name} herunterladen" aria-label="${name} herunterladen">${ICON_DOWNLOAD}</a>
         </div>
       </li>`
@@ -534,7 +558,7 @@ export function bundlePage(meta: ShareMeta, links: ShareLinks): string {
       <div>
         <div class="eyebrow">Für dich geteilt</div>
         <h1 class="fname">${title}</h1>
-        <div class="meta">${formatBytes(total)} · ${formatDate(meta.createdAt)}</div>
+        <div class="meta">${formatBytes(total)} · ${formatDate(meta.createdAt)}${expiryMeta(meta)}</div>
       </div>
       <div class="head__actions">
         <a class="btn btn--primary" href="${escapeHtml(links.raw())}?dl=1" download>${ICON_DOWNLOAD} Alle als ZIP herunterladen</a>
@@ -542,7 +566,7 @@ export function bundlePage(meta: ShareMeta, links: ShareLinks): string {
     </div>
     ${execWarning}
     <div class="card">${list}</div>
-    <div class="hint">${ICON_EYE}<span>Klick auf einen Namen für die Vorschau. Heruntergeladen wird immer das Original, unverändert und in voller Qualität.</span></div>
+    <div class="hint">${ICON_DOWNLOAD}<span>Heruntergeladen wird immer die Originaldatei, unverändert und in voller Qualität.</span></div>
     ${footer(links)}`
   )
 }
