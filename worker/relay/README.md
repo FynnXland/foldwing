@@ -24,6 +24,8 @@ Der Relay speichert **keine Dateien**. Sie bleiben auf dem Rechner der teilenden
 | `src/pages.ts` | Seiten ohne JavaScript: Info, Melden, offline, gesperrt, Fehler |
 | `src/ids.ts`, `src/security.ts`, `src/http.ts` | Formate, Hash und Vergleich, Antwort-Bausteine |
 | `schema.sql` | Tabellen `devices` und `blocked_links` |
+| `public/_headers` | Header für den 3D-Betrachter unter `/_/3d/` (CSP, CORS) |
+| `public/_/3d/` | gebauter 3D-Betrachter (`node scripts/build-viewer.mjs`, nicht eingecheckt) |
 | `../scripts/moderate.mjs` | Sperren, Entsperren, Nachschlagen |
 
 Die Tests stehen in `tests/relay-worker.test.ts` und `tests/relay-admin.test.ts` im Repo
@@ -37,6 +39,7 @@ Typprüfung: `npx tsc --noEmit -p worker/relay`.
 | `/<T>`, `/<T>/<F>` | Freigabe-Seite bzw. Seite einer Datei aus einer Sammlung (durchgereicht) |
 | `/<T>/d`, `/<T>/<F>/d` | Rohdaten (`?dl=1` = Download): 302 auf `<tunnel>/<T>/…/d?…` |
 | `/<T>/_font/Geist-Variable.woff2`, `/<T>/_font/GeistMono-Variable.woff2` | Schriften (durchgereicht) |
+| `/_/3d/…` | 3D-Betrachter: feste Dateien aus `public/_/3d/`, liefert Cloudflare ohne den Worker aus |
 | `/` | leitet auf `/_/` |
 | `/_/` | Info-Seite |
 | `/_/melden?l=<T>` | Melde-Seite mit vorausgefüllter E-Mail |
@@ -62,7 +65,9 @@ diesem Konto und Node.js für `npx wrangler`. Alle Befehle im Ordner `worker/rel
    eintragen: die `database_id` aus Schritt 2, deinen Hostnamen unter `routes`
    (z. B. `share.example.com`) und die Betreiber-Angaben unter `[vars]`.
 4. Schema einspielen: `npx wrangler d1 execute foldwing-relay --remote --file schema.sql`
-5. Deployen: `npx wrangler deploy`
+5. 3D-Betrachter bauen, im Projektordner: `node scripts/build-viewer.mjs` (schreibt nach
+   `public/_/3d/`; der Block `[assets]` aus der Vorlage muss in `wrangler.toml` stehen)
+6. Deployen: `npx wrangler deploy`
 
 **Custom Domain statt Route:** In der Vorlage steht `custom_domain = true`. Dann legt
 Cloudflare DNS-Eintrag und Zertifikat selbst an, und der Worker bekommt den ganzen
@@ -214,7 +219,12 @@ auch ein eigener Server hängen. Deshalb:
   nutzen.
 - Körper der API höchstens 2 KB, Antwort des Health-Checks höchstens 1 KB. Seiten und
   Schriften laufen als Strom durch und werden nie gepuffert.
-- Kein CORS. Fehler nach außen nur als feste Codes, nie mit Interna.
+- Kein CORS, außer `Access-Control-Allow-Origin: *` auf den Weiterleitungen der Rohdaten und
+  auf den Dateien des 3D-Betrachters: Der Betrachter läuft in einer Sandbox mit leerer
+  Herkunft und darf sonst weder Module noch die Modelldatei laden. Fehler nach außen nur als
+  feste Codes, nie mit Interna.
+- Der 3D-Betrachter (`/_/3d/`) kommt nie vom Tunnel, sondern als feste Datei aus `public/`.
+  Ein fremder Server hinter einem Tunnel kann so kein Skript unter der Relay-Domain ausführen.
 
 ## Kosten
 

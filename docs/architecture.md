@@ -111,7 +111,12 @@ IDs in paths must be base62. Pages, files and error responses send
   which are always sent as an `attachment` so they can't run as a page on the share's origin.
   Every raw response except PDFs also carries
   `Content-Security-Policy: sandbox allow-downloads` as a second line of defence. PDFs are left
-  out because Chrome's PDF viewer stays empty inside a sandbox.
+  out because Chrome's PDF viewer stays empty inside a sandbox. Raw files also send
+  `Access-Control-Allow-Origin: *`, so the sandboxed 3D viewer may read them; anyone with the
+  link can download the file anyway.
+- **Viewer files** under `/_/3d/` (same path in both families) come from `resources/viewer`,
+  built by `scripts/build-viewer.mjs`. Only known extensions (`.html`, `.js`, `.css`, `.wasm`,
+  `.txt`) and at most one subfolder are served; `view.html` and `occt.html` get their own CSP.
 - **Previews** are expensive and partly blocking (SheetJS parses synchronously).
   `cachedPreview()` keeps results in an LRU cache (50 entries, 32 MB) and computes only one
   preview at a time, so repeated requests for a known link can't freeze the main process. The
@@ -128,6 +133,7 @@ IDs in paths must be base62. Pages, files and error responses send
 | Excel (.xlsx, .xls) and CSV | SheetJS (`xlsx`), first 5 sheets; CSV is decoded as UTF-8, otherwise Windows-1252 | 20 MB |
 | Text and code | escaped into `<pre>` | first 3 MB shown |
 | ZIP | `zip.ts` reads only the central directory at the end of the file, up to 1,000 entries; ZIP64 archives get the generic view | none |
+| 3D models | the 3D viewer in a sandboxed `<iframe>` (see below); the file type is decided by its extension, before the MIME checks | 256 MB, CAD 64 MB |
 
 mammoth and SheetJS turn content from the file into HTML and are known to pass attacker text
 through (an unescaped `data-v` attribute, `javascript:` links). `sanitizePreviewHtml()`
@@ -137,6 +143,39 @@ every attribute is dropped, and `script`, `style`, `iframe` and similar tags dis
 their content. A second pass checks that only bare allowed tags are left; if not, the preview
 falls back to plain escaped text. Generated HTML above 2 MB is replaced by a note. Both
 libraries are loaded on first use only.
+
+## The 3D viewer (`src/viewer/`)
+
+Models can't be shown without script, so the viewer is the one exception to script-free share
+pages, kept apart from them:
+
+- **Embedding.** For a model, `preview.ts` writes an `<iframe sandbox="allow-scripts">` that
+  points at `/_/3d/view.html#v=1&u=<raw path>&x=<format>&c=<raw path> <name>…`. The fragment
+  never reaches a server. `formats.ts` builds it and, in the viewer, reads it back: the model
+  path and every companion must be raw paths of the same share (`/f/<S>[/<F>]` or
+  `/<T>[/<F>]/d`), anything else is dropped.
+- **Isolation.** `view.html` is sent with `VIEWER_CSP`: `sandbox allow-scripts` without
+  `allow-same-origin` (opaque origin, no access to the share page or the relay), scripts only
+  from the viewer's own files plus `'wasm-unsafe-eval'` for the Draco, KTX2 and Meshopt
+  decoders, data only from its own server and `https://*.trycloudflare.com`. Because the
+  origin is opaque, every request is a CORS request: viewer files, raw files and the relay's
+  raw redirects send `Access-Control-Allow-Origin: *`.
+- **Where the code comes from.** In LAN and domain mode the app serves `resources/viewer`. In
+  relay mode the relay serves the same build as Workers Static Assets from
+  `worker/relay/public/_/3d/` with headers from `public/_headers`; the tunnel never supplies
+  script, so a foreign server behind a tunnel can't run code on the relay's domain.
+- **Loading.** `main.ts` fetches the model (with progress and the size limit) and hands it to
+  the matching three.js loader in `loaders.ts`, each loaded on demand. References inside a
+  model (textures, `.mtl`, `.bin`) go through a `LoadingManager` URL modifier: only files of the
+  same collection, matched by file name (any folder, any case), plus `data:` and `blob:`;
+  everything else resolves to an empty `data:` URL. Normals that are missing or zero (common in
+  STL exports) are recomputed. STL, 3MF, AMF, 3DS, VOX and CAD files start Z-up.
+- **CAD.** STEP, IGES and BREP go through occt-import-js (OpenCascade, LGPL-2.1). Its embind
+  glue needs `'unsafe-eval'`, so it runs in a hidden sub-frame `occt.html` with its own
+  `OCCT_FRAME_CSP`, in a worker created from a blob (an opaque origin can't start a worker from
+  a URL). The two frames talk by `postMessage` and check `event.source`.
+- **Formats** are listed in `formats.ts` (`modelFormat()`); the app UI, the share pages and
+  the viewer all use that list.
 
 ## The ZIP download (`zip-write.ts`)
 

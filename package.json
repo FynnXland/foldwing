@@ -9,17 +9,19 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "node scripts/build-viewer.mjs && electron-vite dev",
     "start": "electron-vite preview",
-    "build": "electron-vite build",
+    "build": "node scripts/build-viewer.mjs && electron-vite build",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
-    "typecheck": "npm run typecheck:node && npm run typecheck:web",
+    "typecheck:viewer": "tsc --noEmit -p tsconfig.viewer.json",
+    "typecheck": "npm run typecheck:node && npm run typecheck:web && npm run typecheck:viewer",
+    "build:viewer": "node scripts/build-viewer.mjs",
     "test": "node scripts/test.mjs",
     "make-icon": "node scripts/make-icon.mjs",
     "media": "node docs/media/make_media.mjs",
-    "dist:win": "npm run make-icon && node scripts/fetch-cloudflared.mjs win && electron-vite build && electron-builder --win --publish never",
-    "dist:linux": "npm run make-icon && node scripts/fetch-cloudflared.mjs linux && electron-vite build && electron-builder --linux --publish never"
+    "dist:win": "npm run make-icon && node scripts/fetch-cloudflared.mjs win && node scripts/build-viewer.mjs && electron-vite build && electron-builder --win --publish never",
+    "dist:linux": "npm run make-icon && node scripts/fetch-cloudflared.mjs linux && node scripts/build-viewer.mjs && electron-vite build && electron-builder --linux --publish never"
   },
   "build": {
     "appId": "io.github.fynnxland.foldwing",
@@ -50,6 +52,10 @@
       {
         "from": "resources/fonts",
         "to": "fonts"
+      },
+      {
+        "from": "resources/viewer",
+        "to": "viewer"
       },
       {
         "from": "LICENSE",
@@ -137,14 +143,17 @@
     "@types/node": "^22.10.0",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
+    "@types/three": "0.187.0",
     "@vitejs/plugin-react": "^6.2.1",
     "electron": "^45.2.2",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "esbuild": "^0.28.2",
+    "occt-import-js": "0.0.23",
     "png-to-ico": "^3.0.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "three": "0.187.0",
     "typescript": "^5.7.2",
     "vite": "^8.3.5"
   },

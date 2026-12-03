@@ -45,6 +45,11 @@ resources/cloudflared-linux-amd64
 resources/*.download
 resources/*.bak
 
+# 3D-Betrachter: baut scripts/build-viewer.mjs (für App und Relay)
+resources/viewer/
+worker/relay/public/_/
+.viewer-build/
+
 # Lokale Team-Konfiguration, Vorlage: resources/team.example.json
 resources/team.json
 

@@ -1,6 +1,7 @@
 import { promises as fsp } from 'fs'
 import type { ShareMeta } from './store'
 import { listZipEntries, ZipEntry } from './zip'
+import { modelFormat, modelLimit, usesCompanions, viewerSrc, type Companion } from '../viewer/formats'
 
 /*
  * xlsx (~18–25 MB) und mammoth (~9–13 MB im Hauptprozess, je nach Messung) braucht
@@ -267,10 +268,19 @@ function capHtml(html: string, note: string): string | null {
  * `/<T>/<fid>/d` über den Relay. Die fertige Vorschau enthält diese Adresse –
  * deshalb hat der Vorschau-Cache im Server die Familie im Schlüssel.
  */
+export interface PreviewOptions {
+  /**
+   * Nur für 3D-Modelle in einer Sammlung: die anderen Dateien, die das Modell
+   * nachladen darf (Materialien, Puffer, Texturen), mit Rohdaten-Pfad derselben Familie.
+   */
+  companions?: Companion[]
+}
+
 export async function buildPreview(
   meta: ShareMeta,
   binPath: string,
-  fileUrl: string
+  fileUrl: string,
+  opts: PreviewOptions = {}
 ): Promise<string> {
   const ext = (meta.name.split('.').pop() ?? '').toLowerCase()
   const mime = meta.mime ?? ''
@@ -278,6 +288,9 @@ export async function buildPreview(
   const url = esc(fileUrl)
 
   try {
+    // 3D zuerst: Manche Systeme melden für .3ds oder .obj einen Bild- bzw. Text-Typ.
+    const format = modelFormat(meta.name)
+    if (format) return modelPreview(meta, format, fileUrl, opts.companions ?? [])
     if (mime.startsWith('image/')) {
       return `<div class="preview"><img src="${url}" alt="${esc(meta.name)}"></div>`
     }
@@ -383,6 +396,22 @@ async function textPreview(binPath: string): Promise<string> {
     content = buf.toString('utf-8') + '\n\n… (gekürzt. Den ganzen Text bekommst du beim Herunterladen.)'
   }
   return `<pre class="text">${esc(content)}</pre>`
+}
+
+/**
+ * 3D-Modell: eingebetteter Betrachter (`/_/3d/view.html`). Die Freigabe-Seite selbst
+ * bleibt ohne Skript; das Skript läuft nur im iframe, und der hat eine eigene CSP
+ * mit `sandbox allow-scripts` (keine Herkunft, kein Zugriff auf die Seite). Hier
+ * kommt zusätzlich das `sandbox`-Attribut dazu, falls die Header unterwegs fehlen.
+ */
+function modelPreview(meta: ShareMeta, format: string, fileUrl: string, companions: Companion[]): string {
+  if (meta.size > modelLimit(format)) {
+    return generic(
+      `Das Modell ist mit ${formatSize(meta.size)} zu groß für die Vorschau im Browser. Lad es herunter, um es anzusehen.`
+    )
+  }
+  const src = viewerSrc({ url: fileUrl, format, companions: usesCompanions(format) ? companions : [] })
+  return `<div class="model"><iframe class="model__frame" src="${esc(src)}" sandbox="allow-scripts" allow="fullscreen" referrerpolicy="no-referrer" title="3D-Ansicht von ${esc(meta.name)}"></iframe></div>`
 }
 
 function formatSize(bytes: number): string {

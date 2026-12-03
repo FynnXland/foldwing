@@ -1,6 +1,7 @@
 import type { ShareFile, ShareMeta } from './store'
 import type { ShareLinks } from './links'
 import { APP_NAME, logoSvg } from './brand'
+import { modelFormat } from '../viewer/formats'
 
 function escapeHtml(s: string): string {
   return String(s ?? '')
@@ -48,7 +49,7 @@ function lineIcon(shapes: string, size: number): string {
 }
 
 /** Grobe Dateiarten für Kachel-Icon, Farbe und Beschriftung. */
-type Kind = 'image' | 'video' | 'audio' | 'pdf' | 'doc' | 'sheet' | 'zip' | 'text' | 'file'
+type Kind = 'image' | 'video' | 'audio' | 'pdf' | 'doc' | 'sheet' | 'zip' | 'text' | 'model' | 'file'
 
 const KIND_SHAPES: Record<Kind, string> = {
   image: 'M3 5h18v14H3z|circle:8.5,10,1.5|M21 16l-5-5-9 8',
@@ -59,6 +60,7 @@ const KIND_SHAPES: Record<Kind, string> = {
   sheet: 'M3 5h18v14H3zM3 10h18M9 5v14',
   zip: 'M3 5h18v4H3zM5 9v10h14V9M10 13h4',
   text: 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M9 13h4',
+  model: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5',
   file: 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6'
 }
 
@@ -72,6 +74,7 @@ const KIND_LABEL: Record<Kind, string> = {
   sheet: 'Tabelle',
   zip: 'Archiv',
   text: 'Text',
+  model: '3D-Modell',
   file: 'Datei'
 }
 
@@ -79,6 +82,8 @@ const KIND_LABEL: Record<Kind, string> = {
 function detectKind(name: string, mime: string): Kind {
   const m = String(mime ?? '')
   const n = String(name ?? '')
+  // Vor den MIME-Prüfungen: Manche Systeme melden .3ds als Bild oder .obj als Text.
+  if (modelFormat(n)) return 'model'
   if (m.startsWith('image/')) return 'image'
   if (m.startsWith('video/')) return 'video'
   if (m.startsWith('audio/')) return 'audio'
@@ -119,7 +124,7 @@ const BASE_CSS = `
     --warning-fg: #93560a; --warning-bg: #fdf2e0;
     --kind-image: #2563eb; --kind-video: #7c3aed; --kind-pdf: #c0392b; --kind-doc: #1d4fd0;
     --kind-text: #1d4fd0; --kind-sheet: #0f7a4f; --kind-zip: #a16207; --kind-audio: #be185d;
-    --kind-file: #5d6875;
+    --kind-model: #0e7490; --kind-file: #5d6875;
     --shadow-xs: 0 1px 2px rgba(21,26,32,.06);
     --shadow-md: 0 4px 12px rgba(21,26,32,.07), 0 1px 3px rgba(21,26,32,.06);
     --font-sans: 'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
@@ -137,7 +142,7 @@ const BASE_CSS = `
       --warning-fg: #e0a13c; --warning-bg: rgba(217,138,26,.16);
       --kind-image: #7da0ff; --kind-video: #b39dff; --kind-pdf: #ff8a80; --kind-doc: #8fb0ff;
       --kind-text: #8fb0ff; --kind-sheet: #4fd1a1; --kind-zip: #f0b34a; --kind-audio: #f48fb8;
-      --kind-file: #a3acb8;
+      --kind-model: #5cc8de; --kind-file: #a3acb8;
       --shadow-xs: 0 1px 2px rgba(0,0,0,.4);
       --shadow-md: 0 4px 14px rgba(0,0,0,.5), 0 1px 3px rgba(0,0,0,.4);
       color-scheme: dark;
@@ -235,6 +240,10 @@ const BASE_CSS = `
     padding-left: 14px; white-space: nowrap; font-family: var(--font-mono);
   }
 
+  /* 3D-Modell: Betrachter im abgeschotteten iframe (/_/3d/view.html) */
+  .model { background: var(--surface-sunken); }
+  .model__frame { display: block; width: 100%; height: min(70vh, 620px); min-height: 320px; border: none; }
+
   /* PDF: eingebauter Viewer des Browsers */
   .pdf { width: 100%; height: 80vh; border: none; background: #fff; display: block; }
 
@@ -311,6 +320,7 @@ const BASE_CSS = `
   .frow--sheet { --tile-color: var(--kind-sheet); }
   .frow--zip   { --tile-color: var(--kind-zip); }
   .frow--audio { --tile-color: var(--kind-audio); }
+  .frow--model { --tile-color: var(--kind-model); }
   .frow__body { flex: 1 1 auto; min-width: 0; }
   .frow__name {
     color: var(--text-primary); text-decoration: none;
@@ -336,6 +346,7 @@ const BASE_CSS = `
     .head__actions .btn { flex: 1 1 auto; }
     .preview img, .preview video { max-height: 55vh; }
     .pdf { height: 70vh; }
+    .model__frame { height: 60vh; }
     .doc { padding: 20px 18px; }
     .frow { gap: 11px; padding: 10px 12px; }
     .frow__thumb { width: 44px; height: 44px; }

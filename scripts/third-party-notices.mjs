@@ -4,6 +4,8 @@
 //   - Bibliotheken im app.asar: jedes Paket aus package-lock.json ohne
 //     "dev": true (electron-builder packt genau die Produktions-Abhängigkeiten ein)
 //   - in die Oberfläche gebündelt: react, react-dom, scheduler (Vite)
+//   - im 3D-Betrachter (resources/viewer): three samt Draco/Basis-Decodern und
+//     occt-import-js (LGPL-2.1, als geprüfte Ausnahme in VIEWER_LGPL)
 //   - Electron, cloudflared (Version aus scripts/fetch-cloudflared.mjs) und die
 //     Schriften Geist und Geist Mono
 //
@@ -56,6 +58,28 @@ const LICENSE_OVERRIDES = {
 
 /** Von Vite in die Oberfläche (src/renderer) gebündelte Pakete. */
 const RENDERER_PACKAGES = ['react', 'react-dom', 'scheduler']
+
+/**
+ * 3D-Betrachter (scripts/build-viewer.mjs -> resources/viewer, im Relay public/_/3d):
+ * three.js wird in viewer.js gebündelt; Draco- und Basis-Decoder liegen als eigene
+ * Dateien daneben (aus dem three-Paket, Apache-2.0).
+ */
+const VIEWER_PACKAGES = ['three']
+
+/**
+ * Bewusste Ausnahmen von der Liste freizügiger Lizenzen, von Hand geprüft. Der
+ * Schlüssel enthält die Version: Nach einem Update muss die Ausnahme neu geprüft werden.
+ * occt-import-js (OpenCascade für STEP/IGES/BREP) liegt als eigene, austauschbare
+ * Datei im Betrachter-Ordner, wird nur bei Bedarf geladen und nicht mit Foldwings
+ * Code verbunden; Lizenztexte liegen daneben (viewer/occt/license.*.txt).
+ */
+const VIEWER_LGPL = {
+  'occt-import-js@0.0.23': {
+    license: 'LGPL-2.1',
+    files: 'viewer/occt/occt-import-js.js, viewer/occt/occt-import-js.wasm',
+    source: 'https://github.com/kovacsv/occt-import-js'
+  }
+}
 
 /**
  * Schriften in resources/fonts (Freigabe-Seiten) und src/renderer/src/fonts
@@ -504,6 +528,32 @@ function collect() {
     if (entry) renderer.push(entry)
   }
 
+  const viewer = []
+  for (const name of VIEWER_PACKAGES) {
+    const info = lock.packages[`node_modules/${name}`]
+    if (!info) {
+      problems.push(`${name} fehlt im Lockfile`)
+      continue
+    }
+    const entry = describePackage(`node_modules/${name}`, info, problems)
+    if (entry) viewer.push(entry)
+  }
+  const lgpl = []
+  for (const [label, ex] of Object.entries(VIEWER_LGPL)) {
+    const name = label.slice(0, label.lastIndexOf('@'))
+    const info = lock.packages[`node_modules/${name}`]
+    if (!info) {
+      problems.push(`${name} fehlt im Lockfile`)
+      continue
+    }
+    if (`${name}@${info.version}` !== label) {
+      problems.push(`${name}@${info.version}: Ausnahme in VIEWER_LGPL gilt nur für ${label} – Lizenz neu prüfen`)
+      continue
+    }
+    if (info.license !== ex.license) problems.push(`${label}: Lizenz im Lockfile ist „${info.license}“, erwartet ${ex.license}`)
+    lgpl.push({ name, version: info.version, ...ex })
+  }
+
   const electron = lock.packages['node_modules/electron']
   if (!electron) problems.push('electron fehlt im Lockfile')
 
@@ -525,7 +575,7 @@ function collect() {
   const byName =(a, b) => cmp(a.name.toLowerCase(), b.name.toLowerCase()) || compareVersions(a.version, b.version)
   asar.sort(byName)
 
-  return { asar, renderer, electronVersion: electron?.version, cloudflared: cloudflaredVersion(), problems }
+  return { asar, renderer, viewer, lgpl, electronVersion: electron?.version, cloudflared: cloudflaredVersion(), problems }
 }
 
 function table(header, rows) {
@@ -540,8 +590,8 @@ function codeBlock(text) {
   return ['```text', text.replace(/^\n+|\s+$/g, ''), '```']
 }
 
-function render({ asar, renderer, electronVersion, cloudflared }) {
-  const npmPackages = [...renderer, ...asar]
+function render({ asar, renderer, viewer, lgpl, electronVersion, cloudflared }) {
+  const npmPackages = [...renderer, ...viewer, ...asar]
   const out = []
   out.push(
     '# Third-party components',
@@ -577,6 +627,24 @@ function render({ asar, renderer, electronVersion, cloudflared }) {
     ...table(
       ['Package', 'Version', 'License', 'Source'],
       renderer.map((p) => [p.name, p.version, p.license.text, p.source])
+    ),
+    '',
+    '## 3D viewer',
+    '',
+    'The 3D viewer for shared models lives in `resources/viewer` (served under `/_/3d/`; the',
+    'public relay serves the same files). three.js is compiled into its scripts; the Draco and',
+    'Basis Universal decoders come with the three package and ship as separate files under',
+    '`viewer/draco/` and `viewer/basis/`. OpenCascade, used only for STEP, IGES and BREP files,',
+    'ships as separate files under `viewer/occt/`.',
+    '',
+    ...table(
+      ['Component', 'Version', 'License', 'Source'],
+      [
+        ...viewer.map((p) => [p.name, p.version, p.license.text, p.source]),
+        ['Draco decoder (from three.js)', viewer[0]?.version ?? '', 'Apache-2.0', 'https://github.com/google/draco'],
+        ['Basis Universal transcoder (from three.js)', viewer[0]?.version ?? '', 'Apache-2.0', 'https://github.com/BinomialLLC/basis_universal'],
+        ...lgpl.map((p) => [`${p.name} (with Open CASCADE Technology)`, p.version, p.license, p.source])
+      ]
     ),
     '',
     '## Libraries in the app archive',
@@ -633,9 +701,19 @@ function render({ asar, renderer, electronVersion, cloudflared }) {
   out.push(
     'cloudflared (Apache-2.0) ships as a separate, unmodified program, and the SIL Open Font',
     'License allows the Geist fonts to be bundled with any software. None of these components is',
-    'used under the GPL or the LGPL; `scripts/third-party-notices.mjs` stops with an error when',
-    "an npm package's license is not on its list of permissive licenses.",
+    'used under the GPL; `scripts/third-party-notices.mjs` stops with an error when an npm',
+    "package's license is not on its list of permissive licenses, unless it is one of the",
+    'reviewed exceptions below.',
     '',
+    ...lgpl.flatMap((p) => [
+      `**${p.name}** ${p.version} and the Open CASCADE Technology inside it are licensed under the`,
+      `${p.license} (OCCT with an additional exception). They are not linked into Foldwing's code:`,
+      `they ship as separate, replaceable files (${p.files}), are loaded only when someone opens`,
+      'a CAD file, and run in their own sandboxed frame. Their license texts ship next to them',
+      `(\`viewer/occt/license.occt-import-js.txt\`, \`viewer/occt/license.occt.txt\`); the source code`,
+      `is available at ${p.source} and https://dev.opencascade.org.`,
+      ''
+    ]),
     'Electron itself is licensed under MIT. The Chromium inside it contains components under',
     'further licenses, among them LGPL-licensed parts such as the FFmpeg library, which Electron',
     'ships as a separate file (`ffmpeg.dll`, on Linux `libffmpeg.so`). All of them are listed in',
@@ -647,13 +725,15 @@ function render({ asar, renderer, electronVersion, cloudflared }) {
   out.push(
     '## License texts',
     '',
-    'These components would otherwise ship without their license text: React is compiled into',
-    'the user interface without its license file, the font files carry no license information,',
-    'and cloudflared ships as a bare program file.',
+    'These components would otherwise ship without their license text: React and three.js are',
+    'compiled into the user interface and the 3D viewer without their license files, the font',
+    'files carry no license information, and cloudflared ships as a bare program file. The',
+    'Draco and Basis Universal decoders are licensed under the same Apache License 2.0 as',
+    'cloudflared.',
     ''
   )
   const groups = new Map()
-  for (const p of renderer) {
+  for (const p of [...renderer, ...viewer]) {
     const file = readdirSync(p.dir).find((f) => /^licen[cs]e/i.test(f))
     const text = file ? readFileSync(join(p.dir, file), 'utf8').replace(/\r\n/g, '\n') : ''
     if (!groups.has(text)) groups.set(text, [])

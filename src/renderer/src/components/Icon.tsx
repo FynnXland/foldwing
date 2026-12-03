@@ -13,6 +13,7 @@ export type IconName =
   | 'video'
   | 'file'
   | 'archive'
+  | 'cube'
   | 'trash'
   | 'plus'
   | 'save'
@@ -48,6 +49,7 @@ const PATHS: Record<IconName, string> = {
   video: 'M15 8l6-3v14l-6-3M3 6h12v12H3z',
   file: 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6',
   archive: 'M3 5h18v4H3zM5 9v10h14V9M10 13h4',
+  cube: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
   plus: 'M12 5v14M5 12h14',
   save: 'M5 3h11l3 3v15H5zM8 3v5h7M8 21v-7h8v7',

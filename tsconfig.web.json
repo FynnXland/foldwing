@@ -21,6 +21,7 @@
   },
   "include": [
     "src/renderer/src/**/*",
+    "src/viewer/formats.ts",
     "src/preload/index.d.ts"
   ]
 }

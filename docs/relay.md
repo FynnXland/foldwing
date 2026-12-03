@@ -124,8 +124,12 @@ register it. So:
   SVG only as attachment, sandbox). The tunnel host is a different origin from the relay, so
   even a malicious file there can't reach a relay page.
 - Secrets are compared in constant time. Request bodies are limited to 2 KB, the health answer
-  to 1 KB. Pages are streamed, never buffered. No CORS; errors are fixed codes without
-  internals.
+  to 1 KB. Pages are streamed, never buffered. No CORS, except
+  `Access-Control-Allow-Origin: *` on raw redirects and on the 3D viewer's files, which the
+  sandboxed viewer needs; errors are fixed codes without internals.
+- The 3D viewer under `/_/3d/` is a fixed build in `public/_/3d/` (Workers Static Assets),
+  served by Cloudflare before the worker runs, with headers from `public/_headers`. It never
+  comes from a tunnel. See [architecture.md](architecture.md#the-3d-viewer-srcviewer).
 - Optional rate limits per device, per network and per link (Workers Rate Limiting). The
   network key is a shortened SHA-256 hash of the IP that only lives in Cloudflare's counter.
 
@@ -168,7 +172,9 @@ short:
    ID, your host name and the operator variables: `CONTACT_EMAIL`, `IMPRINT_URL`,
    `PRIVACY_URL`, `TERMS_URL`, optionally `SOURCE_URL`.
 3. `npx wrangler d1 execute foldwing-relay --remote --file schema.sql`
-4. `npx wrangler deploy`
+4. In the project folder, build the 3D viewer: `node scripts/build-viewer.mjs` (writes
+   `worker/relay/public/_/3d/`)
+5. `npx wrangler deploy`
 
 Then point the app at it: set `DEFAULT_RELAY_URL` in `src/main/relay.ts` to your address and
 build Foldwing. The app's links to the relay's info page, rules, privacy notice and imprint

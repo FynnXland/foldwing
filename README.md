@@ -56,7 +56,8 @@ downloads, but only while something is shared. In the default mode, Foldwing ope
 Cloudflare Quick Tunnel (no account needed) and tells the relay at `foldwing.online` where your
 PC can be reached. A recipient's browser asks the relay, which passes the page through and
 redirects the download to your PC's tunnel; the relay stores no files and never sees their
-contents. The pages run no scripts, and previews are made on your PC. Details:
+contents. The pages run no scripts, and previews are made on your PC; only the 3D viewer
+runs code, in a sealed-off frame. Details:
 [docs/architecture.md](docs/architecture.md) and [docs/relay.md](docs/relay.md).
 
 ## Modes
@@ -83,6 +84,10 @@ you switch back.
   (.xlsx, .xls) and CSV, text and code, and the contents of ZIP archives. Word, Excel, CSV, text
   and ZIP previews are made on your PC; images, video, audio and PDF are shown by the
   recipient's browser straight from the original file. There is no online viewer.
+- **3D models you can turn** in the browser: glTF/GLB, OBJ (with MTL and textures from the
+  same collection), STL, 3MF, PLY, FBX, DAE, 3DS, USD/USDZ, VRML, AMF, VTK, PCD, LWO, VOX,
+  G-code and CAD files (STEP, IGES, BREP). Drag to rotate, scroll to zoom, plus wireframe and
+  full screen. The viewer comes from the app or relay itself, not from a CDN.
 - **Always the original.** A download is the untouched file; previews never change it.
 - **Expiry per share:** 1 hour, 24 hours, 7 days, 30 days or permanent (the default). Expired
   shares are deleted.
@@ -102,7 +107,7 @@ you switch back.
 - **Quiet in the background:** Foldwing starts with your system in the notification area;
   the server and the tunnel only run while something is shared.
 - **Search** across your shares, including the files inside a collection.
-- **Share pages without JavaScript:** they adapt to phone screens and follow the visitor's light or dark setting.
+- **Share pages without JavaScript:** they adapt to phone screens and follow the visitor's light or dark setting. The 3D viewer is the one exception and runs in its own sandboxed frame.
 - **Warning for executables:** share pages flag files such as .exe, .msi or .bat.
 - **Large files:** uploads and downloads are streamed, and recipients can jump to any point of a video.
 - ***Jeden Screenshot auch als Datei ablegen*** (Also save every screenshot as a file): keep a copy, even when you only share or copy it.
@@ -307,7 +312,9 @@ comments, UI texts and the [CHANGELOG](CHANGELOG.md) are in German.
 Foldwing builds on the work of others: [Electron](https://www.electronjs.org) and
 [React](https://react.dev) for the app, [cloudflared](https://github.com/cloudflare/cloudflared)
 by Cloudflare for the tunnel, [mammoth](https://github.com/mwilliamson/mammoth.js) for Word
-previews, [SheetJS](https://sheetjs.com) for spreadsheet previews, the
+previews, [SheetJS](https://sheetjs.com) for spreadsheet previews,
+[three.js](https://threejs.org) and [occt-import-js](https://github.com/kovacsv/occt-import-js)
+(Open CASCADE) for the 3D viewer, the
 [Geist](https://github.com/vercel/geist-font) fonts by Vercel, and
 [electron-builder](https://www.electron.build) for the installers and updates.
 

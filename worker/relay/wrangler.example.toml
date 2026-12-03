@@ -19,6 +19,15 @@ routes = [
   { pattern = "share.example.com", custom_domain = true }
 ]
 
+# Feste Dateien des 3D-Betrachters unter /_/3d/ (vorher im Projektordner
+# `node scripts/build-viewer.mjs` ausführen). Cloudflare liefert sie ohne den Worker
+# aus, Header aus public/_headers. html_handling = "none", sonst leitet Cloudflare
+# /_/3d/view.html auf /_/3d/view um.
+[assets]
+directory = "./public"
+html_handling = "none"
+not_found_handling = "none"
+
 # Logs und Traces bleiben aus: Sonst landeten Pfade (also Links) und Metadaten der
 # Aufrufe bei Cloudflare im Dashboard.
 [observability]

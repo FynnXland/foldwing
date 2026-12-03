@@ -4,6 +4,8 @@
  * Dieselbe Freigabe ist unter zwei Pfadfamilien erreichbar:
  *   - LAN/Domain:  /s/<S>, /s/<S>/<F>, /f/<S>, /f/<S>/<F>, /_font/…
  *   - Relay:       /<T>, /<T>/<F>, /<T>/d, /<T>/<F>/d, /<T>/_font/…   (T = Geräte-ID + S)
+ * Der 3D-Betrachter liegt in beiden Familien unter /_/3d/… (feste Dateien, keine
+ * Freigabe-Daten; im Relay-Betrieb liefert ihn der Worker selbst aus).
  * Der Relay reicht seine Pfade unverändert an den Tunnel weiter. Eine Seite, die
  * über einen Relay-Pfad abgerufen wird, darf intern nur Relay-Pfade verlinken –
  * sonst zeigten Bilder, Downloads und Schriften beim Empfänger ins Leere.
@@ -76,11 +78,16 @@ export type RoutedPath =
   | { kind: 'page'; links: ShareLinks; shareId: string; fid?: string }
   | { kind: 'raw'; links: ShareLinks; shareId: string; fid?: string }
   | { kind: 'font'; font: 'Geist-Variable' | 'GeistMono-Variable' }
+  /** Datei des 3D-Betrachters, relativ zu dessen Ordner (`view.html`, `draco/…`) */
+  | { kind: 'viewer'; file: string }
   /** Relay-Pfad für ein fremdes Gerät (oder ohne eigene Geräte-ID) -> 404. */
   | { kind: 'foreign' }
   | null
 
 const FONT_RE = /^(Geist-Variable|GeistMono-Variable)\.woff2$/
+/** Dateiname im Betrachter-Ordner: kein führender Punkt, also auch kein `..`. */
+const VIEWER_FILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+const VIEWER_DIR_RE = /^[a-z0-9]{1,16}$/
 
 /**
  * Freigabe-Pfad (bereits URL-dekodiert) auswerten. `ownDeviceId` ist die eigene
@@ -91,6 +98,15 @@ export function routeSharePath(path: string, ownDeviceId: string | null): Routed
   const parts = path.split('/')
   if (parts[0] !== '') return null
   const seg = parts.slice(1)
+
+  // ---- 3D-Betrachter (beide Familien) -------------------------------------
+  if (seg[0] === '_' && seg[1] === '3d') {
+    const rest = seg.slice(2)
+    if (rest.length === 1 && VIEWER_FILE_RE.test(rest[0])) return { kind: 'viewer', file: rest[0] }
+    if (rest.length === 2 && VIEWER_DIR_RE.test(rest[0]) && VIEWER_FILE_RE.test(rest[1]))
+      return { kind: 'viewer', file: `${rest[0]}/${rest[1]}` }
+    return null
+  }
 
   // ---- LAN/Domain-Familie --------------------------------------------------
   if (seg[0] === '_font' && seg.length === 2) {

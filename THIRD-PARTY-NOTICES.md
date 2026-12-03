@@ -32,6 +32,21 @@ Vite compiles these packages into the user interface inside `resources/app.asar`
 | react-dom | 18.3.1 | MIT | https://github.com/facebook/react |
 | scheduler | 0.23.2 | MIT | https://github.com/facebook/react |
 
+## 3D viewer
+
+The 3D viewer for shared models lives in `resources/viewer` (served under `/_/3d/`; the
+public relay serves the same files). three.js is compiled into its scripts; the Draco and
+Basis Universal decoders come with the three package and ship as separate files under
+`viewer/draco/` and `viewer/basis/`. OpenCascade, used only for STEP, IGES and BREP files,
+ships as separate files under `viewer/occt/`.
+
+| Component | Version | License | Source |
+|---|---|---|---|
+| three | 0.187.0 | MIT | https://github.com/mrdoob/three.js |
+| Draco decoder (from three.js) | 0.187.0 | Apache-2.0 | https://github.com/google/draco |
+| Basis Universal transcoder (from three.js) | 0.187.0 | Apache-2.0 | https://github.com/BinomialLLC/basis_universal |
+| occt-import-js (with Open CASCADE Technology) | 0.0.23 | LGPL-2.1 | https://github.com/kovacsv/occt-import-js |
+
 ## Libraries in the app archive
 
 electron-builder packs every production dependency from `package-lock.json` into
@@ -41,15 +56,20 @@ electron-builder packs every production dependency from `package-lock.json` into
 | Package | Version | License | Source |
 |---|---|---|---|
 | @xmldom/xmldom | 0.8.15 | MIT | https://github.com/xmldom/xmldom |
+| adler-32 | 1.3.1 | Apache-2.0 | https://github.com/SheetJS/js-adler32 |
 | argparse | 1.0.10 | MIT | https://github.com/nodeca/argparse |
 | argparse | 2.0.1 | Python-2.0 | https://github.com/nodeca/argparse |
 | base64-js | 1.5.1 | MIT | https://github.com/beatgammit/base64-js |
 | builder-util-runtime | 9.7.0 | MIT | https://github.com/electron-userland/electron-builder |
+| cfb | 1.2.2 | Apache-2.0 | https://github.com/SheetJS/js-cfb |
+| codepage | 1.15.0 | Apache-2.0 | https://github.com/SheetJS/js-codepage |
 | core-util-is | 1.0.2 | MIT | https://github.com/isaacs/core-util-is |
+| crc-32 | 1.2.2 | Apache-2.0 | https://github.com/SheetJS/js-crc32 |
 | debug | 4.4.3 | MIT | https://github.com/debug-js/debug |
 | dingbat-to-unicode | 1.0.1 | BSD-2-Clause | https://github.com/mwilliamson/dingbat-to-unicode |
 | duck | 0.1.12 | BSD-2-Clause | https://github.com/mwilliamson/duck.js |
 | electron-updater | 6.8.11 | MIT | https://github.com/electron-userland/electron-builder |
+| frac | 1.1.2 | Apache-2.0 | https://github.com/SheetJS/frac |
 | fs-extra | 10.1.0 | MIT | https://github.com/jprichardson/node-fs-extra |
 | graceful-fs | 4.2.11 | ISC | https://github.com/isaacs/node-graceful-fs |
 | immediate | 3.0.6 | MIT | https://github.com/calvinmetcalf/immediate |
@@ -74,12 +94,15 @@ electron-builder packs every production dependency from `package-lock.json` into
 | semver | 7.7.4 | ISC | https://github.com/npm/node-semver |
 | setimmediate | 1.0.5 | MIT | https://github.com/YuzuJS/setImmediate |
 | sprintf-js | 1.0.3 | BSD-3-Clause | https://github.com/alexei/sprintf.js |
+| ssf | 0.11.2 | Apache-2.0 | https://github.com/SheetJS/ssf |
 | string_decoder | 1.1.1 | MIT | https://github.com/nodejs/string_decoder |
 | tiny-typed-emitter | 2.1.0 | MIT | https://github.com/binier/tiny-typed-emitter |
 | underscore | 1.13.8 | MIT | https://github.com/jashkenas/underscore |
 | universalify | 2.0.1 | MIT | https://github.com/RyanZim/universalify |
 | util-deprecate | 1.0.2 | MIT | https://github.com/TooTallNate/util-deprecate |
-| xlsx | 0.20.3 | Apache-2.0 | https://git.sheetjs.com/SheetJS/sheetjs |
+| wmf | 1.0.2 | Apache-2.0 | https://github.com/SheetJS/js-wmf |
+| word | 0.3.0 | Apache-2.0 | https://github.com/SheetJS/js-word |
+| xlsx | 0.18.5 | Apache-2.0 | https://github.com/SheetJS/sheetjs |
 | xmlbuilder | 10.1.1 | MIT | https://github.com/oozcitak/xmlbuilder-js |
 
 ## License compatibility
@@ -89,10 +112,10 @@ of these permissive licenses:
 
 | License | Packages |
 |---|---|
-| MIT | 31 |
+| MIT | 32 |
+| Apache-2.0 | 9 |
 | BSD-2-Clause | 5 |
 | ISC | 3 |
-| Apache-2.0 | 1 |
 | BSD-3-Clause | 1 |
 | BlueOak-1.0.0 | 1 |
 | MIT AND Zlib | 1 |
@@ -107,8 +130,16 @@ of these permissive licenses:
 
 cloudflared (Apache-2.0) ships as a separate, unmodified program, and the SIL Open Font
 License allows the Geist fonts to be bundled with any software. None of these components is
-used under the GPL or the LGPL; `scripts/third-party-notices.mjs` stops with an error when
-an npm package's license is not on its list of permissive licenses.
+used under the GPL; `scripts/third-party-notices.mjs` stops with an error when an npm
+package's license is not on its list of permissive licenses, unless it is one of the
+reviewed exceptions below.
+
+**occt-import-js** 0.0.23 and the Open CASCADE Technology inside it are licensed under the
+LGPL-2.1 (OCCT with an additional exception). They are not linked into Foldwing's code:
+they ship as separate, replaceable files (viewer/occt/occt-import-js.js, viewer/occt/occt-import-js.wasm), are loaded only when someone opens
+a CAD file, and run in their own sandboxed frame. Their license texts ship next to them
+(`viewer/occt/license.occt-import-js.txt`, `viewer/occt/license.occt.txt`); the source code
+is available at https://github.com/kovacsv/occt-import-js and https://dev.opencascade.org.
 
 Electron itself is licensed under MIT. The Chromium inside it contains components under
 further licenses, among them LGPL-licensed parts such as the FFmpeg library, which Electron
@@ -117,9 +148,11 @@ ships as a separate file (`ffmpeg.dll`, on Linux `libffmpeg.so`). All of them ar
 
 ## License texts
 
-These components would otherwise ship without their license text: React is compiled into
-the user interface without its license file, the font files carry no license information,
-and cloudflared ships as a bare program file.
+These components would otherwise ship without their license text: React and three.js are
+compiled into the user interface and the 3D viewer without their license files, the font
+files carry no license information, and cloudflared ships as a bare program file. The
+Draco and Basis Universal decoders are licensed under the same Apache License 2.0 as
+cloudflared.
 
 ### react, react-dom, scheduler: MIT License
 
@@ -145,6 +178,32 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+### three: MIT License
+
+```text
+The MIT License
+
+Copyright © 2010-2026 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 ```
 
 ### Geist, Geist Mono: SIL Open Font License 1.1

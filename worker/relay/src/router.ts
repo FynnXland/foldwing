@@ -3,6 +3,8 @@
 // Seiten (`/<T>`, `/<T>/<F>`) und Schriften reicht der Worker gestreamt durch.
 // Rohdaten (`/<T>/d`, `/<T>/<F>/d`) beantwortet er mit 302 auf denselben Pfad beim
 // Tunnel: Dateiinhalte fließen so nie durch den Worker (reine Vermittlung).
+// Der 3D-Betrachter unter `/_/3d/` kommt nicht hier an: Das sind feste Dateien aus
+// public/ (Workers Static Assets), die Cloudflare vor dem Worker ausliefert.
 
 import type { Env, ExecutionContext, FetchLike, ScheduledController } from './env'
 import { isTunnelUrl, parseRelayPath, tokenFromInput, type RelayPath } from './ids'
@@ -95,8 +97,9 @@ export function createWorker(opts: WorkerOptions = {}): RelayWorker {
       const origin = originOf(info)
       if (!origin) return html(request, offlinePage(ctx, rp.token), 503, { 'Retry-After': '60' })
       // Pfad und Query sind geprüft bzw. gehen unverändert mit; das Ziel ist immer
-      // genau der Tunnel dieses Geräts.
-      return redirect(origin + rp.path + url.search)
+      // genau der Tunnel dieses Geräts. CORS, damit der 3D-Betrachter (Sandbox, leere
+      // Herkunft) der Weiterleitung folgen darf; den Inhalt liefert ohnehin der Tunnel.
+      return redirect(origin + rp.path + url.search, { 'Access-Control-Allow-Origin': '*' })
     }
 
     for (let attempt = 0; attempt < 2; attempt++) {

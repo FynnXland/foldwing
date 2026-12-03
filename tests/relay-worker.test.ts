@@ -370,6 +370,8 @@ test('raw: /<T>/d und /<T>/<F>/d → 302 auf denselben Pfad beim Tunnel, ohne Tu
       assert.equal(res.headers.get('Cache-Control'), 'no-store')
       assert.equal(res.headers.get('Referrer-Policy'), 'no-referrer')
       assert.equal(res.headers.get('X-Robots-Tag'), 'noindex, nofollow')
+      // Der 3D-Betrachter (Sandbox, leere Herkunft) darf der Weiterleitung nur mit CORS folgen.
+      assert.equal(res.headers.get('Access-Control-Allow-Origin'), '*')
       assert.equal(res.body, null)
     }
   }

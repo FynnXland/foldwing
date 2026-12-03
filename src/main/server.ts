@@ -7,6 +7,7 @@ import { sharePage, bundlePage, landingPage, GONE_TEXT, EXPIRED_TEXT } from './p
 import { buildPreview } from './preview'
 import { createZipStream, zipSize, type ZipEntry } from './zip-write'
 import { routeSharePath, type ShareLinks } from './links'
+import { VIEWER_CSP, OCCT_FRAME_CSP, MAX_COMPANIONS, isCompanionName, modelFormat, type Companion } from '../viewer/formats'
 
 export interface ServerHandle {
   server: Server
@@ -20,6 +21,8 @@ export interface ServerHooks {
    * solange es keine gibt. Als Funktion, weil sie sich ändern kann (409 beim Relay).
    */
   deviceId?: () => string | null
+  /** Ordner des gebauten 3D-Betrachters; Standard: `<resources>/viewer` (Tests setzen ihn). */
+  viewerDir?: string
 }
 
 // ---- Vorschau-Zwischenspeicher ---------------------------------------------
@@ -60,7 +63,8 @@ async function cachedPreview(
   key: string,
   meta: ShareMeta,
   binPath: string,
-  fileUrl: string
+  fileUrl: string,
+  companions?: Companion[]
 ): Promise<string> {
   const hit = previewCache.get(key)
   if (hit !== undefined) {
@@ -71,7 +75,7 @@ async function cachedPreview(
   const running = previewInFlight.get(key)
   if (running) return running // parallele Anfragen warten auf dieselbe Promise
 
-  const work = previewQueue.then(() => buildPreview(meta, binPath, fileUrl))
+  const work = previewQueue.then(() => buildPreview(meta, binPath, fileUrl, { companions }))
   // Die Warteschlange darf an einem Fehler nicht hängen bleiben.
   previewQueue = work.then(
     () => undefined,
@@ -190,6 +194,8 @@ async function handle(
       }
     }
 
+    if (route.kind === 'viewer') return serveViewerFile(res, req, route.file, hooks)
+
     const { links, shareId, fid: wantedFid } = route
 
     // Freigabe-Seite: Sammlung oder Einzeldatei, bzw. eine Datei aus einer Sammlung.
@@ -214,7 +220,8 @@ async function handle(
           previewKey(links, meta.id, file.fid),
           partMeta(meta, file),
           store.binPath(meta.id, file.fid),
-          links.raw(file.fid)
+          links.raw(file.fid),
+          modelCompanions(meta, file, links)
         )
         return sendHtml(res, 200, sharePage(meta, preview, links, { file }), links.family)
       }
@@ -247,6 +254,18 @@ async function handle(
     if (!res.headersSent) sendPlain(res, 500, 'Serverfehler')
     else res.end()
   }
+}
+
+/**
+ * Für ein 3D-Modell in einer Sammlung: die anderen Dateien, die es nachladen darf
+ * (Materialien, Puffer, Texturen), mit Rohdaten-Pfad der anfragenden Familie.
+ */
+function modelCompanions(meta: ShareMeta, file: ShareFile, links: ShareLinks): Companion[] | undefined {
+  if (!modelFormat(file.name)) return undefined
+  return (meta.files ?? [])
+    .filter((f) => f.fid !== file.fid && isCompanionName(f.name))
+    .slice(0, MAX_COMPANIONS)
+    .map((f) => ({ name: f.name, url: links.raw(f.fid) }))
 }
 
 /**
@@ -296,7 +315,11 @@ async function serveFile(
     'Accept-Ranges': 'bytes',
     'Cache-Control': 'public, max-age=3600',
     // Browser darf den Typ nicht "erraten" (verhindert HTML-Sniffing in z. B. .txt).
-    'X-Content-Type-Options': 'nosniff'
+    'X-Content-Type-Options': 'nosniff',
+    // Der 3D-Betrachter läuft in einer leeren, eigenen Herkunft (Sandbox) und darf die
+    // Datei nur mit CORS lesen. Wer den Link kennt, kommt ohnehin an die Datei; das
+    // öffnet nichts, was nicht schon offen ist.
+    'Access-Control-Allow-Origin': '*'
   }
 
   // Zweite Verteidigungslinie hinter der Attachment-Regel oben: Sollte je ein Typ
@@ -412,6 +435,61 @@ async function serveBundleZip(
   })
   res.on('close', () => stream.destroy())
   stream.pipe(res)
+}
+
+const VIEWER_TYPES: Record<string, string> = {
+  html: 'text/html; charset=utf-8',
+  js: 'text/javascript; charset=utf-8',
+  css: 'text/css; charset=utf-8',
+  wasm: 'application/wasm',
+  txt: 'text/plain; charset=utf-8'
+}
+
+/**
+ * Feste Dateien des 3D-Betrachters (gebaut von scripts/build-viewer.mjs). Der Name
+ * ist in links.ts schon auf `[A-Za-z0-9][A-Za-z0-9._-]*` (höchstens ein Unterordner)
+ * geprüft; ohne bekannte Endung gibt es nichts.
+ *
+ * Gleiche Header wie im Relay (worker/relay/public/_headers): CORS, weil der
+ * Betrachter in seiner Sandbox eine leere Herkunft hat und Module, WebAssembly und
+ * Decoder nur so laden darf; view.html mit der Betrachter-CSP, occt.html (CAD) mit
+ * seiner eigenen.
+ */
+async function serveViewerFile(
+  res: ServerResponse,
+  req: IncomingMessage,
+  file: string,
+  hooks: ServerHooks
+): Promise<void> {
+  const ext = file.slice(file.lastIndexOf('.') + 1)
+  const type = VIEWER_TYPES[ext]
+  if (!type || !file.includes('.')) return sendPlain(res, 404, 'Nicht gefunden')
+  const base =
+    hooks.viewerDir ??
+    join((process as { resourcesPath?: string }).resourcesPath ?? join(process.cwd(), 'resources'), 'viewer')
+  let buf: Buffer
+  try {
+    buf = await fsp.readFile(join(base, ...file.split('/')))
+  } catch {
+    return sendPlain(res, 404, 'Nicht gefunden')
+  }
+  const headers: Record<string, string> = {
+    'Content-Type': type,
+    'Content-Length': String(buf.length),
+    'Cache-Control': ext === 'html' || file === 'viewer.js' ? 'no-cache' : 'public, max-age=86400',
+    'X-Content-Type-Options': 'nosniff',
+    'Access-Control-Allow-Origin': '*',
+    'Cross-Origin-Resource-Policy': 'cross-origin',
+    'Referrer-Policy': 'no-referrer'
+  }
+  if (ext === 'html') {
+    // Nur die zwei Seiten des Betrachters, jede mit ihrer eigenen CSP.
+    const csp = file === 'view.html' ? VIEWER_CSP : file === 'occt.html' ? OCCT_FRAME_CSP : null
+    if (!csp) return sendPlain(res, 404, 'Nicht gefunden')
+    headers['Content-Security-Policy'] = csp
+  }
+  res.writeHead(200, headers)
+  res.end(req.method === 'HEAD' ? undefined : buf)
 }
 
 function sendJson(res: ServerResponse, code: number, body: unknown): void {

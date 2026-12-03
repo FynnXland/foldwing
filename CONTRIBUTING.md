@@ -81,7 +81,9 @@ npm test
   Windows and degrade cleanly on Linux.
 - **Treat every file and every file name as hostile.** Share pages run no JavaScript
   (`script-src 'none'`); never serve HTML or SVG inline, and keep the sanitizer for library HTML
-  in `src/main/preview.ts`.
+  in `src/main/preview.ts`. The 3D viewer (`src/viewer/`) is the one exception: it runs in a
+  sandboxed iframe with its own CSP (`VIEWER_CSP` in `src/viewer/formats.ts`, mirrored in
+  `worker/relay/public/_headers`). Don't add script anywhere else.
 - **Foldwing's principles:** file contents never go to third-party services (no cloud OCR, no
   AI, no online viewers; the relay only passes pages through and redirects downloads to the
   sharing PC); a download is always bit-identical to the original; running Foldwing must not

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ShareItem } from '../types'
 import { formatBytes, formatRemaining } from '../lib/format'
 import { Icon, type IconName } from './Icon'
+import { modelFormat } from '../../../viewer/formats'
 
 interface Props {
   item: ShareItem
@@ -13,7 +14,7 @@ interface Props {
 
 const HOUR = 3_600_000
 
-type Kind = 'image' | 'video' | 'pdf' | 'doc' | 'sheet' | 'zip' | 'audio' | 'file' | 'bundle'
+type Kind = 'image' | 'video' | 'pdf' | 'doc' | 'sheet' | 'zip' | 'audio' | 'model' | 'file' | 'bundle'
 
 const KIND_ICON: Record<Kind, IconName> = {
   image: 'image',
@@ -23,6 +24,7 @@ const KIND_ICON: Record<Kind, IconName> = {
   sheet: 'table',
   zip: 'archive',
   audio: 'music',
+  model: 'cube',
   file: 'file',
   // Zwei gestapelte Blätter: mehrere Dateien, ein Link.
   bundle: 'copy'
@@ -37,11 +39,13 @@ const KIND_LABEL: Record<Kind, string> = {
   sheet: 'Tabelle',
   zip: 'Archiv',
   audio: 'Audio',
+  model: '3D-Modell',
   file: 'Datei',
   bundle: 'Sammlung'
 }
 
 function detectKind(name: string, mime: string): Kind {
+  if (modelFormat(name)) return 'model'
   if (mime.startsWith('image/')) return 'image'
   if (mime.startsWith('video/')) return 'video'
   if (mime.startsWith('audio/')) return 'audio'

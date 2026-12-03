@@ -54,6 +54,17 @@ Speicherverbrauch konstant bleibt. Uploads laufen ausschließlich **per IPC** au
 App in die Ablage (Fenster, Rechtsklick-Eintrag, Screenshots) – es gibt keinen öffentlichen
 Upload-Endpunkt.
 
+**3D-Betrachter** (`src/viewer/`): Die einzige Stelle, an der beim Empfänger Skript läuft.
+Die Freigabe-Seite bleibt ohne Skript und bettet `/_/3d/view.html` als iframe mit
+`sandbox="allow-scripts"` ein; die Seite selbst kommt mit `VIEWER_CSP` (`sandbox
+allow-scripts`, ohne `allow-same-origin`, also leere Herkunft). Was geladen wird, steht im Hash
+und wird gegen die Rohdaten-Pfade derselben Freigabe geprüft (`formats.ts`, getestet). CAD
+(STEP/IGES/BREP) rechnet OpenCascade in einem versteckten Unter-Frame `occt.html` mit eigener
+CSP um – nur dort ist `'unsafe-eval'` erlaubt. `scripts/build-viewer.mjs` baut nach
+`resources/viewer` (App) und `worker/relay/public/_/3d` (Relay, Static Assets, Header in
+`public/_headers` – muss zu `VIEWER_CSP`/`OCCT_FRAME_CSP` passen). Im Relay-Betrieb kommt der
+Betrachter nie vom Tunnel. Neue Formate brauchen ein Relay-Deploy, bevor die App sie anbietet.
+
 **Betriebsarten** (`linkMode` in der Config, Karte „Links“ in den Einstellungen):
 - **`relay`** (Standard): Links `https://foldwing.online/<T>` mit `T` = Geräte-ID `D`
   (8 Zeichen base62) + Freigabe-ID `S` (10 Zeichen). Die App startet einen **Cloudflare Quick
@@ -138,6 +149,10 @@ src/main/             Electron-Hauptprozess (Node-Umgebung)
   capture-window-list.ts, capture-windows.ts, capture-linux.ts
                       Fenster-Erkennung (PowerShell-Helfer bzw. xprop/xwininfo unter X11)
   capture-geometry.ts Umrechnung logischer/physischer Pixel
+src/viewer/           3D-Betrachter (Browser, im Sandbox-iframe): formats.ts (Formate, Hash,
+                      CSPs – rein, getestet, auch von Main und Renderer benutzt), main.ts,
+                      loaders.ts (three.js je Format), occt.ts + occt-frame.ts + occt.html (CAD),
+                      view.html, view.css
 src/preload/          contextBridge-API (window.foldwing) – einzige Renderer↔Main-Brücke
 src/renderer/         React-UI (Browser-Umgebung, KEIN Node/fs)
   index.html          Ladeanzeige ohne Skript
@@ -149,11 +164,13 @@ src/renderer/         React-UI (Browser-Umgebung, KEIN Node/fs)
 worker/relay/         Relay-Worker: src/ (worker = main mit RPC-Einstieg Admin, index, router,
                       proxy, register, store, moderation, pages, ids, security, http),
                       schema.sql, README.md, wrangler.example.toml
+                      public/_headers (Header des 3D-Betrachters), public/_/3d/ (gebaut, ignoriert)
 worker/scripts/       moderate.mjs (Links/Geräte sperren, entsperren, nachschlagen)
-resources/            fonts/; lokal und ignoriert: cloudflared.exe, cloudflared-linux-amd64
+resources/            fonts/; lokal und ignoriert: cloudflared.exe, cloudflared-linux-amd64,
+                      viewer/ (gebauter 3D-Betrachter)
 build/                Icons, installer.nsh (Aufräumen beim Deinstallieren)
 scripts/              test.mjs, fetch-cloudflared.mjs, third-party-notices.mjs,
-                      make-icon.mjs, build-linux.sh
+                      make-icon.mjs, build-linux.sh, build-viewer.mjs
 tests/                node:test-Tests, dazu Wächter: repo-guards.test.mjs, repo-readme.test.mjs
 docs/                 architecture, relay, cloudflare-tunnel (en/de), releasing; media/
 .github/              CI (tests.yml), Release (release.yml), Dependabot, Issue-Formulare,
@@ -170,7 +187,8 @@ npm run dev         # App im Dev-Modus (installierte App vorher beenden, s. u.)
 npm run typecheck   # tsc für Main + Renderer (IMMER vor "fertig")
 npm test            # Headless-Tests (node:test + esbuild), rund 300 Tests in tests/
 node scripts/test.mjs relay   # nur Testdateien mit „relay“ im Namen
-npm run build       # electron-vite Produktions-Bundle nach out/
+npm run build       # 3D-Betrachter + electron-vite Produktions-Bundle nach out/
+npm run build:viewer  # nur den 3D-Betrachter bauen (resources/viewer, worker/relay/public/_/3d)
 npm run dist:win    # Setup + Portable nach release/ (nur auf Windows)
 npm run dist:linux  # AppImage + .deb nach release/ (nur auf Linux)
 node scripts/fetch-cloudflared.mjs [win|linux]  # cloudflared nach resources/ (feste
@@ -230,7 +248,8 @@ node worker/scripts/moderate.mjs <befehl> …   # Moderation (block/unblock/look
    feindlich – und im Relay-Worker jeden Tunnel. Prüfe neue Ausgabewege auf gespeichertes
    XSS (HTML/SVG **niemals** inline ausliefern), Auth auf Timing/Brute-Force, Ressourcen auf
    Limits. Die Freigabe-Seiten haben `script-src 'none'` – verlass dich nicht auf Client-JS,
-   es läuft dort keins.
+   es läuft dort keins. Einzige Ausnahme ist der 3D-Betrachter im Sandbox-iframe (§2); kein
+   weiteres Skript irgendwo hinzufügen, auch nicht dort.
 
 5. **Deutsche UI-Texte müssen menschlich klingen**, nicht nach KI oder Behörde.
    Kurz, direkt, per „du“. Keine steifen Aufzählungs-Imperative in der Oberfläche.
@@ -313,6 +332,13 @@ node worker/scripts/moderate.mjs <befehl> …   # Moderation (block/unblock/look
 - **Preload wird als `index.mjs` gebaut** – im Main so referenzieren.
 - **Cloudflare Email-Obfuscation** ersetzt E-Mails auf proxied Seiten per Skript;
   da unsere CSP Skripte blockt, `<!--email_off-->…<!--email_on-->` um Adressen setzen.
+- **3D-Betrachter im eingebauten Browser-Fenster von Claude** bleibt weiß
+  (`ERR_BLOCKED_BY_CLIENT` für Anfragen aus Dokumenten mit leerer Herkunft). Das ist das
+  Fenster, nicht der Betrachter: zum Prüfen Electron oder einen echten Browser nehmen.
+  Künstliche Mauseingaben per `webContents.sendInputEvent` erreichen das iframe nicht, per
+  DevTools-Protokoll (`Input.dispatchMouseEvent`) schon.
+- **`frame-ancestors 'self'` passt nicht auf eine leere Herkunft:** Deshalb hat `occt.html`
+  (eingebettet vom Betrachter, der selbst `null` als Herkunft hat) kein `frame-ancestors`.
 - Headless-Node-Tests werfen beim `process.exit` manchmal einen libuv-Assertion-
   Fehler **nach** der Ausgabe – die Check-Ergebnisse zählen, nicht der Exit-Krach.
 

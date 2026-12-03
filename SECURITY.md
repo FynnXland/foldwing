@@ -60,6 +60,18 @@ these areas are especially welcome:
   falls back to plain text. Limits: 30 MB for Word, 20 MB for spreadsheets, 3 MB of text shown,
   2 MB of generated HTML. Previews are computed one at a time and cached. A sanitizer bypass,
   or a file that makes the preview hang Foldwing, is in scope.
+- **3D viewer** ([`src/viewer/`](src/viewer/formats.ts)): the only place where script runs for
+  a visitor. The share page stays script-free and embeds `/_/3d/view.html` in an iframe with
+  `sandbox="allow-scripts"`; the page itself is also sent with
+  `Content-Security-Policy: sandbox allow-scripts` (no `allow-same-origin`), so the viewer runs
+  in an opaque origin. Scripts come only from the viewer's own files (served by the app, or as
+  fixed files by the relay, never by a tunnel); it loads only the model's raw path and other
+  files of the same share, taken from the URL fragment and checked against fixed patterns.
+  CAD files are converted in a hidden sub-frame (`occt.html`), the only document that allows
+  `'unsafe-eval'` (OpenCascade needs it) and that loads nothing but its own files. Raw files and
+  the relay's raw redirects carry `Access-Control-Allow-Origin: *` so the sandboxed viewer may
+  read them. Escaping the sandbox, making the viewer load something outside the share, or
+  running script on a share page's origin through it is in scope.
 - **The relay** ([`worker/relay/`](worker/relay/README.md), [docs/relay.md](docs/relay.md)):
   it treats every tunnel as hostile. It accepts only `https://<label>.trycloudflare.com`
   addresses that answer the health check with the right device ID, passes pages through to

@@ -1,6 +1,8 @@
 // Gemeinsame Antwort-Bausteine: Sicherheits-Header, JSON, HTML, begrenztes Lesen.
 // Bewusst ohne CORS-Header: Die API spricht nur der Main-Prozess der App an (kein
 // Browser), und die Besucher-Seiten braucht keine fremde Webseite mitzulesen.
+// Einzige Ausnahme: die Weiterleitung der Rohdaten (router.ts), weil der
+// 3D-Betrachter die Datei aus seiner Sandbox nur mit CORS lesen darf.
 
 /** CSP der Worker-eigenen Seiten: kein Skript, keine fremden Ressourcen, kein Einbetten. */
 export const WORKER_PAGE_CSP =
@@ -59,8 +61,8 @@ export function apiError(error: string, status: number, extra?: Record<string, s
 }
 
 /** 302 mit festen Sicherheits-Headern und ohne Cache. */
-export function redirect(location: string): Response {
-  const h = baseSecurityHeaders(new Headers())
+export function redirect(location: string, extra?: Record<string, string>): Response {
+  const h = baseSecurityHeaders(new Headers(extra))
   h.set('Location', location)
   h.set('Cache-Control', 'no-store')
   return new Response(null, { status: 302, headers: h })

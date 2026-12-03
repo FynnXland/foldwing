@@ -58,7 +58,8 @@ Foldwing einen Cloudflare Quick Tunnel (ohne Konto) und sagt dem Relay unter
 `foldwing.online`, wo dein PC gerade erreichbar ist. Ruft jemand den Link auf, reicht der Relay
 die Seite durch und leitet den Download an den Tunnel deines PCs weiter; Dateien speichert er
 nicht, und in ihren Inhalt schaut er nicht hinein. Die Seiten führen keine Skripte aus,
-Vorschauen entstehen auf deinem PC. Mehr dazu (englisch):
+Vorschauen entstehen auf deinem PC; nur der 3D-Betrachter führt Code aus, abgeschottet in
+einem eigenen Rahmen. Mehr dazu (englisch):
 [docs/architecture.md](docs/architecture.md) und [docs/relay.md](docs/relay.md).
 
 ## Betriebsarten
@@ -85,6 +86,10 @@ gehen dann erst wieder, wenn du zurückwechselst.
   (.xlsx, .xls) und CSV, Text und Code sowie den Inhalt von ZIP-Archiven. Word, Excel, CSV,
   Text und ZIP bereitet dein PC auf; Bilder, Video, Audio und PDF zeigt der Browser des
   Empfängers direkt aus der Originaldatei. Einen Online-Viewer gibt es nicht.
+- **3D-Modelle zum Drehen** im Browser: glTF/GLB, OBJ (mit MTL und Texturen aus derselben
+  Sammlung), STL, 3MF, PLY, FBX, DAE, 3DS, USD/USDZ, VRML, AMF, VTK, PCD, LWO, VOX, G-Code und
+  CAD-Dateien (STEP, IGES, BREP). Ziehen dreht, das Mausrad zoomt, dazu Drahtgitter und
+  Vollbild. Der Betrachter kommt von der App bzw. vom Relay selbst, nicht von einem CDN.
 - **Immer das Original.** Ein Download ist die unveränderte Datei, Vorschauen ändern sie nie.
 - **Ablauf pro Freigabe:** 1 Stunde, 24 Stunden, 7 Tage, 30 Tage oder permanent (Standard).
   Abgelaufene Freigaben werden gelöscht.
@@ -104,7 +109,7 @@ gehen dann erst wieder, wenn du zurückwechselst.
 - **Leise im Hintergrund:** Foldwing startet mit dem System im Infobereich; Server und Tunnel
   laufen nur, solange etwas geteilt ist.
 - **Suche** über alle Freigaben, auch über die Dateien in einer Sammlung.
-- **Freigabe-Seiten ohne JavaScript:** Sie passen sich an Handy-Bildschirme an und folgen der Hell- oder Dunkel-Einstellung des Besuchers.
+- **Freigabe-Seiten ohne JavaScript:** Sie passen sich an Handy-Bildschirme an und folgen der Hell- oder Dunkel-Einstellung des Besuchers. Einzige Ausnahme ist der 3D-Betrachter, der in einem eigenen, abgeschotteten Rahmen läuft.
 - **Warnung bei Programmen:** Dateien wie .exe, .msi oder .bat sind auf der Freigabe-Seite markiert.
 - **Große Dateien:** Uploads und Downloads laufen gestreamt, und Empfänger können in Videos an jede Stelle springen.
 - ***Jeden Screenshot auch als Datei ablegen:*** eine Kopie behalten, auch wenn du ihn nur teilst oder kopierst.
@@ -309,7 +314,9 @@ Einstieg: [CONTRIBUTING.md](CONTRIBUTING.md) und [docs/architecture.md](docs/arc
 Foldwing baut auf der Arbeit anderer auf: [Electron](https://www.electronjs.org) und
 [React](https://react.dev) für die App, [cloudflared](https://github.com/cloudflare/cloudflared)
 von Cloudflare für den Tunnel, [mammoth](https://github.com/mwilliamson/mammoth.js) für die
-Word-Vorschau, [SheetJS](https://sheetjs.com) für die Tabellen-Vorschau, die
+Word-Vorschau, [SheetJS](https://sheetjs.com) für die Tabellen-Vorschau,
+[three.js](https://threejs.org) und [occt-import-js](https://github.com/kovacsv/occt-import-js)
+(Open CASCADE) für den 3D-Betrachter, die
 [Geist](https://github.com/vercel/geist-font)-Schriften von Vercel und
 [electron-builder](https://www.electron.build) für Installer und Updates.
 
