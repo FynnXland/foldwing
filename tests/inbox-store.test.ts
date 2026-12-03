@@ -817,3 +817,47 @@ test('Eintrag löschen: Liste und auf Wunsch die Datei', async () => {
     assert.equal(await store.deleteEntry(other.id, c.entryId), false)
   })
 })
+
+/** Körper, der alle Bytes liefert und dann am Ende wartet, bis `gate` aufgeht (Teil ist „fast fertig“). */
+async function* slowEnd(buf: Uint8Array, gate: Promise<void>): AsyncIterable<Uint8Array> {
+  yield buf
+  await gate
+}
+
+for (const how of ['renew', 'delete'] as const) {
+  test(`Ein Teil, der gerade ankommt, legt bei „${how}“ keinen verwaisten Metadatenordner an`, async () => {
+    await withEnv(async (env) => {
+      const store = await env.make()
+      const box = await store.createInbox({ title: 'x' })
+      const data = randomBytes(500)
+      const r = await store.openUpload(box.id, { name: 'unterwegs.bin', size: data.length })
+      assert.ok(r.ok)
+      let open!: () => void
+      const gate = new Promise<void>((res) => (open = res))
+      const chunk = store.acceptChunk(box.id, r.u, 0, b64(data), data.length, slowEnd(data, gate))
+      await new Promise((res) => setTimeout(res, 20))
+
+      let finished = false
+      const op = (how === 'renew' ? store.renewInbox(box.id) : store.deleteInbox(box.id)).then((x) => {
+        finished = true
+        return x
+      })
+      await new Promise((res) => setTimeout(res, 50))
+      assert.equal(finished, false, 'wartet auf den laufenden Teil')
+      open()
+      await chunk
+      const result = await op
+      assert.ok(result)
+      const meta = join(env.data, 'inbox')
+      const leftovers = listFiles(meta)
+      if (how === 'renew') {
+        const next = (result as { id: string }).id
+        assert.deepEqual(leftovers, [`${next}.json`])
+      } else {
+        assert.deepEqual(leftovers, [])
+      }
+      assert.equal(existsSync(join(meta, box.id)), false)
+      assert.equal(existsSync(partFile(env, r.entryId)), false)
+    })
+  })
+}

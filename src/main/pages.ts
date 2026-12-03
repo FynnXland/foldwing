@@ -1,5 +1,5 @@
 import type { ShareFile, ShareMeta } from './store'
-import type { ShareLinks } from './links'
+import type { InboxLinks, ShareLinks } from './links'
 import { APP_NAME, logoSvg } from './brand'
 import { modelFormat } from '../viewer/formats'
 
@@ -343,8 +343,18 @@ const BASE_CSS = `
   }
   .frow__dl:hover { color: var(--accent-text); background: var(--accent-soft); border-color: var(--accent); }
 
+  /* ----- Briefkasten: Titel und Hinweis des Besitzers, Einwurf im abgeschotteten iframe ----- */
+
+  .note {
+    margin: 0 0 6px; color: var(--text-primary); font-size: 15px; line-height: 1.55;
+    white-space: pre-line; word-break: break-word; overflow-wrap: anywhere;
+  }
+  .einwurf { margin-top: 16px; }
+  .einwurf__frame { display: block; width: 100%; height: min(72vh, 600px); min-height: 380px; border: none; background: var(--surface-card); }
+
   /* Kleine Bildschirme (Handy) */
   @media (max-width: 620px) {
+    .einwurf__frame { height: 70vh; }
     .wrap { padding: 16px 16px 36px; }
     .card { border-radius: 12px; }
     .fname { font-size: 21px; }
@@ -422,11 +432,11 @@ function footer(links: Pick<ShareLinks, 'family' | 'token'>): string {
 }
 
 /** Gemeinsamer Seitenrahmen. */
-function layout(title: string, links: Pick<ShareLinks, 'fontBase'>, body: string): string {
+function layout(title: string, links: Pick<ShareLinks, 'fontBase'>, body: string, extraHead = ''): string {
   return `<!doctype html>
 <html lang="de"><head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">${extraHead}
 <title>${title}</title>
 <style>${fontCss(links.fontBase)}${BASE_CSS}</style>
 </head><body>
@@ -585,4 +595,77 @@ export function landingPage(
     : `<div class="empty"><p class="empty__title">Hier gibt's nichts zu sehen.</p><p>Öffne den Link, den du bekommen hast. Er führt direkt zur geteilten Datei.</p></div>`
   return layout(escapeHtml(APP_NAME), links, `<div class="card">${body}</div>
     ${footer(links)}`)
+}
+
+// ————— Briefkasten (Empfangen): Seite für Absender —————
+
+/** Zustände, in denen kein Einwurf angeboten wird. */
+export type InboxClosedState = 'closed' | 'expired' | 'blocked'
+
+export const INBOX_CLOSED_TEXT =
+  'Dieser Briefkasten ist zu. Frag die Person, die dir den Link gegeben hat, ob sie ihn wieder aufmacht oder dir einen neuen schickt.'
+export const INBOX_EXPIRED_TEXT =
+  'Dieser Link ist abgelaufen. Frag die Person, die dir den Link gegeben hat, nach einem neuen.'
+export const INBOX_BLOCKED_TEXT = 'Dieser Briefkasten nimmt gerade nichts an.'
+
+/** Fester Hinweis an Absender (Rechtsprüfung, wörtlich). Über den Relay mit dem Satz zu foldwing.online. */
+export const INBOX_SENDER_NOTICE_RELAY =
+  'Du schickst Dateien direkt an den Rechner der Person, die dir diesen Link gegeben hat. foldwing.online bekommt und speichert sie nicht. Schick nur, was du schicken darfst, und nur, wenn du weißt, wem.'
+/** Eigene Domain: ohne Relay, also ohne den Satz zu foldwing.online. */
+export const INBOX_SENDER_NOTICE_DIRECT =
+  'Du schickst Dateien direkt an den Rechner der Person, die dir diesen Link gegeben hat. Schick nur, was du schicken darfst, und nur, wenn du weißt, wem.'
+export const INBOX_OWNER_TEXT_NOTICE = 'Titel und Hinweis stammen von der Person, die dir den Link gegeben hat.'
+
+/**
+ * Fußzeile des Briefkastens. Über den Relay: Über foldwing.online · Melden · Regeln ·
+ * Impressum · Datenschutz (relative Pfade des Relays); auf der eigenen Domain nur der Name.
+ */
+function inboxFooter(links: Pick<InboxLinks, 'family' | 'token'>): string {
+  if (links.family === 'relay') {
+    const t = escapeHtml(links.token.replace(/[^A-Za-z0-9]/g, ''))
+    return `<div class="foot"><a class="foot__link" href="/_/">Über foldwing.online</a> · <a class="foot__link" href="/_/melden?l=${t}">Melden</a> · <a class="foot__link" href="/_/regeln">Regeln</a> · <a class="foot__link" href="/_/impressum">Impressum</a> · <a class="foot__link" href="/_/datenschutz">Datenschutz</a></div>`
+  }
+  return `<div class="foot">Empfangen mit ${escapeHtml(APP_NAME)}</div>`
+}
+
+const NO_INDEX = '\n<meta name="robots" content="noindex, nofollow">'
+
+/**
+ * Seite eines offenen Briefkastens. Ohne Skript: Titel und Hinweis kommen von der Person,
+ * die den Briefkasten angelegt hat, und stehen nur als escapeter Text da (keine Links,
+ * kein HTML). Den Einwurf selbst liefert das iframe `/_/einwurf/einwurf.html` in einer
+ * Sandbox (eigene Herkunft, nur Skript erlaubt).
+ */
+export function inboxPage(inbox: { title: string; note: string }, links: InboxLinks): string {
+  const title = escapeHtml(inbox.title)
+  const note = inbox.note.trim() ? `<p class="note">${escapeHtml(inbox.note)}</p>` : ''
+  const notice = links.family === 'relay' ? INBOX_SENDER_NOTICE_RELAY : INBOX_SENDER_NOTICE_DIRECT
+  return layout(
+    `${title} · ${escapeHtml(APP_NAME)}`,
+    links,
+    `<div class="head">
+      <div>
+        <div class="eyebrow">Dateien einwerfen</div>
+        <h1 class="fname">${title}</h1>
+      </div>
+    </div>
+    ${note}
+    <div class="meta">${INBOX_OWNER_TEXT_NOTICE}</div>
+    <div class="hint">${ICON_ALERT}<span>${escapeHtml(notice)}</span></div>
+    <div class="card einwurf"><iframe class="einwurf__frame" src="${escapeHtml(links.frameSrc())}" sandbox="allow-scripts" referrerpolicy="no-referrer" title="Dateien einwerfen"></iframe></div>
+    ${inboxFooter(links)}`,
+    NO_INDEX
+  )
+}
+
+/** Ruhige Seite für einen Briefkasten, der zu, abgelaufen oder gesperrt ist: kein Titel, kein Hinweis, kein Einwurf. */
+export function inboxClosedPage(state: InboxClosedState, links: InboxLinks): string {
+  const text = state === 'expired' ? INBOX_EXPIRED_TEXT : state === 'blocked' ? INBOX_BLOCKED_TEXT : INBOX_CLOSED_TEXT
+  return layout(
+    escapeHtml(APP_NAME),
+    links,
+    `<div class="card"><div class="empty"><p>${escapeHtml(text)}</p></div></div>
+    ${inboxFooter(links)}`,
+    NO_INDEX
+  )
 }

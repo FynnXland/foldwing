@@ -249,6 +249,60 @@ test('trayTooltip: „erreichbar" nur, wenn die Links es auch sind', () => {
   assert.ok(longest.length <= 127, `${longest.length} Zeichen`)
 })
 
+test('trayTooltip: offene Briefkästen, allein und neben Freigaben, in Länge und Wortlaut', () => {
+  const p = `${APP_NAME} · Screenshot mit Druck · `
+  assert.equal(trayTooltip(tray({ openInboxes: 1, link: 'online' })), p + '1 Briefkasten offen')
+  assert.equal(trayTooltip(tray({ openInboxes: 2, link: 'online' })), p + '2 Briefkästen offen')
+  assert.equal(trayTooltip(tray({ openInboxes: 2, link: 'connecting' })), p + '2 Briefkästen, verbindet …')
+  assert.equal(trayTooltip(tray({ openInboxes: 1, link: 'blocked' })), p + '1 Briefkasten gesperrt')
+  assert.equal(trayTooltip(tray({ openInboxes: 1, link: 'offline' })), p + '1 Briefkasten nicht erreichbar')
+  assert.equal(
+    trayTooltip(tray({ activeShares: 3, openInboxes: 1, link: 'online' })),
+    p + '3 Links erreichbar · 1 Briefkasten offen'
+  )
+  assert.equal(trayTooltip(tray({ openInboxes: 0 })), `${APP_NAME} · Screenshot mit Druck`)
+  const longest = trayTooltip(
+    tray({ hotkey: 'Control+Shift+Alt+PrintScreen', activeShares: 100, openInboxes: 20, link: 'offline' })
+  )
+  assert.ok(longest.length <= 127, `${longest.length} Zeichen`)
+})
+
+// ---- Briefkasten als Grund --------------------------------------------------------
+
+test('offener Briefkasten hält Server und Tunnel am Leben (Grund „inbox“)', () => {
+  const d = decideSharing(input({ inboxExpiries: [null] }))
+  assert.equal(d.action, 'run')
+  assert.deepEqual(d.reasons, ['inbox'])
+  assert.equal(d.recheckAt, null, 'ohne Ablauf nichts nachzusehen')
+  for (const e of [undefined, 0]) assert.deepEqual(decideSharing(input({ inboxExpiries: [e] })).reasons, ['inbox'])
+})
+
+test('Briefkasten mit Ablauf: recheckAt ist der früheste Ablauf, auch zusammen mit Freigaben', () => {
+  const d = decideSharing(input({ inboxExpiries: [NOW + 9_000, NOW + 4_000], shareExpiries: [NOW + 6_000] }))
+  assert.deepEqual(d.reasons, ['shares', 'inbox'])
+  assert.equal(d.recheckAt, NOW + 4_000)
+  const e = decideSharing(input({ inboxExpiries: [NOW + 9_000], shareExpiries: [NOW + 12_000] }))
+  assert.equal(e.recheckAt, NOW + 9_000)
+})
+
+test('abgelaufener Briefkasten ist kein Grund mehr; läuft der Server noch, beginnt die Schonfrist', () => {
+  assert.deepEqual(decideSharing(input({ inboxExpiries: [NOW - 1] })), {
+    action: 'stop',
+    reasons: [],
+    idleSince: null,
+    recheckAt: null
+  })
+  const w = decideSharing(input({ inboxExpiries: [NOW], running: true }))
+  assert.equal(w.action, 'wait', 'Ablauf genau jetzt zählt als abgelaufen')
+  assert.equal(w.recheckAt, NOW + IDLE_GRACE_MS)
+})
+
+test('Briefkasten und laufender Upload zusammen: beide Gründe, in fester Reihenfolge', () => {
+  const d = decideSharing(input({ inboxExpiries: [null], uploading: true, holdUntil: NOW + 1_000 }))
+  assert.deepEqual(d.reasons, ['inbox', 'upload', 'hold'])
+  assert.equal(d.recheckAt, NOW + 1_000)
+})
+
 // ---- Zustand der Links ------------------------------------------------------------
 
 function linkInput(over: Partial<LinkStatusInput> = {}): LinkStatusInput {

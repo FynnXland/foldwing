@@ -4,7 +4,8 @@ import { APP_NAME } from './brand'
  * tests/sharing-policy.test.ts).
  *
  * Server und Tunnel laufen genau dann, wenn es etwas zu teilen gibt: eine noch
- * gültige Freigabe, einen laufenden Upload oder ein kurzes „Festhalten" (z. B.
+ * gültige Freigabe, einen offenen Briefkasten (Empfangen), einen laufenden Upload
+ * (Teilen oder Einwerfen) oder ein kurzes „Festhalten" (z. B.
  * während jemand die Verbindung testet oder die Betriebsart wechselt). Fällt der
  * letzte Grund weg, läuft erst eine Schonfrist ab – wer eine Freigabe löscht und
  * gleich die nächste anlegt, soll keinen Stopp mit Neustart auslösen.
@@ -16,13 +17,19 @@ export const IDLE_GRACE_MS = 60_000
 /** So lange bleibt das Teilen nach Wechsel der Betriebsart oder einem Verbindungstest an. */
 export const HOLD_MS = 2 * 60_000
 
-export type SharingReason = 'shares' | 'upload' | 'hold'
+export type SharingReason = 'shares' | 'inbox' | 'upload' | 'hold'
 
 export interface SharingInput {
   now: number
   /** Ablaufzeitpunkte aller vorhandenen Freigaben; fehlend/0 = permanent. */
   shareExpiries: readonly (number | null | undefined)[]
-  /** Läuft gerade ein Upload? */
+  /**
+   * Ablaufzeitpunkte der OFFENEN Briefkästen (geschlossene lässt der Aufrufer weg);
+   * null/0 = ohne Ablauf. Ein offener Briefkasten hält Server und Tunnel am Leben,
+   * sonst kämen Absender nicht an. Fehlt das Feld, gibt es keine Briefkästen.
+   */
+  inboxExpiries?: readonly (number | null | undefined)[]
+  /** Läuft gerade ein Upload (eigene Freigabe oder Einwurf eines Absenders)? */
   uploading: boolean
   /** Bis wann das Teilen festgehalten wird (0 = gar nicht). */
   holdUntil: number
@@ -60,18 +67,20 @@ export function decideSharing(input: SharingInput): SharingDecision {
   const { now } = input
   const grace = Math.max(0, input.graceMs ?? IDLE_GRACE_MS)
   const active = input.shareExpiries.filter((e) => isActive(e, now))
+  const activeInboxes = (input.inboxExpiries ?? []).filter((e) => isActive(e, now))
   const held = input.holdUntil > now
 
   const reasons: SharingReason[] = []
   if (active.length > 0) reasons.push('shares')
+  if (activeInboxes.length > 0) reasons.push('inbox')
   if (input.uploading) reasons.push('upload')
   if (held) reasons.push('hold')
 
   if (reasons.length > 0) {
-    // Ohne äußeres Ereignis kann ein Grund nur wegfallen, wenn eine Freigabe
-    // abläuft oder das Festhalten endet – dann neu entscheiden.
+    // Ohne äußeres Ereignis kann ein Grund nur wegfallen, wenn eine Freigabe oder
+    // ein Briefkasten abläuft oder das Festhalten endet – dann neu entscheiden.
     let recheckAt: number | null = held ? input.holdUntil : null
-    for (const e of active) {
+    for (const e of [...active, ...activeInboxes]) {
       if (e && (recheckAt === null || e < recheckAt)) recheckAt = e
     }
     return { action: 'run', reasons, idleSince: null, recheckAt }
@@ -247,6 +256,8 @@ export interface TrayInput {
   hotkey: string
   hotkeyActive: boolean
   activeShares: number
+  /** Offene Briefkästen; fehlt = 0. */
+  openInboxes?: number
   /** Zustand der Links (describeLinkStatus). */
   link: LinkState
   platform: string
@@ -267,6 +278,15 @@ export function trayTooltip(t: TrayInput): string {
     else if (t.link === 'waiting') text += ` · ${links}, wartet auf dich`
     else if (t.link === 'blocked') text += ` · ${links} gesperrt`
     else text += ` · ${links} nicht erreichbar`
+  }
+  const boxes = t.openInboxes ?? 0
+  if (boxes > 0) {
+    const what = boxes === 1 ? '1 Briefkasten' : `${boxes} Briefkästen`
+    if (t.link === 'online') text += ` · ${what} offen`
+    else if (t.link === 'connecting') text += ` · ${what}, verbindet …`
+    else if (t.link === 'waiting') text += ` · ${what}, wartet auf dich`
+    else if (t.link === 'blocked') text += ` · ${what} gesperrt`
+    else text += ` · ${what} nicht erreichbar`
   }
   return text
 }

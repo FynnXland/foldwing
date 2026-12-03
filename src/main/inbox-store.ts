@@ -569,6 +569,31 @@ export class InboxStore {
   }
 
   /**
+   * Hält die Upload-Sperren aller laufenden Eingänge (`receiving`, `checking`) dieses
+   * Briefkastens, solange `fn` läuft. Ohne sie könnte ein Teil, der gerade ankommt, nach dem
+   * Umbenennen oder Löschen seine Metadaten noch einmal unter der alten ID anlegen
+   * (verwaister Ordner). Empfangende Uploads werden vorher zum Abbruch markiert; das wirkt
+   * erst, wenn das nächste Stück des Körpers ankommt – ein stehender Teil hält die Sperre
+   * also bis zur Stillstandsgrenze des Servers (30 s), und so lange wartet auch `fn`. Der Aufrufer hält schon die Sperre des
+   * Briefkastens; neue Uploads kann es solange nicht geben. Reihenfolge der Sperren immer
+   * `global`, `i:`, dann `u:` nach ID sortiert, nie umgekehrt.
+   */
+  private async withUploadLocks<T>(inboxId: string, fn: () => Promise<T>): Promise<T> {
+    const live = [...this.entries.values()].filter(
+      (e) => e.inboxId === inboxId && (e.state === 'receiving' || e.state === 'checking')
+    )
+    const ids = live.map((e) => e.id).sort()
+    const aborting = live.filter((e) => e.state === 'receiving').map((e) => e.id)
+    for (const id of aborting) this.aborted.add(id)
+    const nest = (i: number): Promise<T> => (i >= ids.length ? fn() : this.lock(`u:${ids[i]}`, () => nest(i + 1)))
+    try {
+      return await nest(0)
+    } finally {
+      for (const id of aborting) this.aborted.delete(id)
+    }
+  }
+
+  /**
    * Neuer Link: der Briefkasten bekommt eine neue ID und ist wieder offen, der alte Link
    * ist tot. Laufende Uploads werden verworfen (sie hingen am alten Link), angenommene
    * Dateien und der Ordner bleiben.
@@ -576,7 +601,7 @@ export class InboxStore {
   renewInbox(id: string, ttlMs?: number | null): Promise<InboxMeta | null> {
     if (!isInboxId(id)) return Promise.resolve(null)
     return this.lock('global', () =>
-      this.lock(`i:${id}`, async () => {
+      this.lock(`i:${id}`, () => this.withUploadLocks(id, async () => {
         const old = this.inboxes.get(id)
         if (!old) return null
         for (const e of [...this.entries.values()]) {
@@ -601,7 +626,7 @@ export class InboxStore {
         this.inboxes.set(nid, next)
         for (const e of this.entries.values()) if (e.inboxId === id) e.inboxId = nid
         return clone(next)
-      })
+      }))
     )
   }
 
@@ -609,7 +634,7 @@ export class InboxStore {
   deleteInbox(id: string, opts: { deleteFiles?: boolean } = {}): Promise<boolean> {
     if (!isInboxId(id)) return Promise.resolve(false)
     return this.lock('global', () =>
-      this.lock(`i:${id}`, async () => {
+      this.lock(`i:${id}`, () => this.withUploadLocks(id, async () => {
         const b = this.inboxes.get(id)
         if (!b) return false
         let root = this.target
@@ -620,7 +645,8 @@ export class InboxStore {
             const p = this.entryPath(id, e.id)
             if (p) await fsp.rm(p, { force: true }).catch(() => undefined)
           }
-          await this.dropEntry(e.id, false)
+          // Unfertige Bytes gehören nur zu Eingängen, die noch nicht abgelegt sind.
+          await this.dropEntry(e.id, e.state === 'receiving' || e.state === 'checking')
         }
         await fsp.rm(this.entryDir(id), { recursive: true, force: true })
         await fsp.rm(this.inboxFile(id), { force: true })
@@ -628,7 +654,7 @@ export class InboxStore {
         // Leeren Ordner aufräumen; ist etwas drin, bleibt er (rmdir löscht nichts).
         await fsp.rmdir(inside(root, b.dirName)).catch(() => undefined)
         return true
-      })
+      }))
     )
   }
 

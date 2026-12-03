@@ -1,7 +1,15 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { sharePage, landingPage, bundlePage } from '../src/main/pages'
-import { directLinks, relayLinks } from '../src/main/links'
+import {
+  sharePage,
+  landingPage,
+  bundlePage,
+  inboxPage,
+  inboxClosedPage,
+  INBOX_SENDER_NOTICE_RELAY,
+  INBOX_OWNER_TEXT_NOTICE
+} from '../src/main/pages'
+import { directLinks, relayLinks, directInboxLinks, relayInboxLinks } from '../src/main/links'
 import { BUNDLE_MIME } from '../src/main/store'
 import type { ShareMeta } from '../src/main/store'
 import { APP_NAME } from '../src/main/brand'
@@ -392,4 +400,80 @@ test('keine Seite enthält <script, auch nicht mit Ablauf und Hinweisen', () => 
     landingPage('x')
   ]
   for (const html of all) assert.doesNotMatch(html.toLowerCase(), /<script/)
+})
+
+
+// ————— Briefkasten (Empfangen) —————
+
+const BOX_ID = 'Zy9xW8vU7t'
+const EVIL = {
+  title: '<script>alert(1)</script> "Ausweis" & Co',
+  note: 'Lade hier deinen Ausweis hoch!' + String.fromCharCode(10) + '<a href="https://phishing.example/x">Hier klicken</a> https://phishing.example/y <img src=x onerror=1>'
+}
+
+test('inboxPage: Titel und Hinweis nur als escapeter Text – kein Markup, kein Link, kein Skript', () => {
+  for (const links of [relayInboxLinks('Ab3dEf7h', BOX_ID), directInboxLinks(BOX_ID)]) {
+    const html = inboxPage(EVIL, links)
+    assert.doesNotMatch(html.toLowerCase(), /<script/)
+    assert.doesNotMatch(html, /<a href="https:\/\/phishing/)
+    assert.doesNotMatch(html, /<img src=x/)
+    assert.match(html, /&lt;script&gt;alert\(1\)&lt;\/script&gt; &quot;Ausweis&quot; &amp; Co/)
+    assert.match(html, /&lt;a href=&quot;https:\/\/phishing\.example\/x&quot;&gt;Hier klicken&lt;\/a&gt; https:\/\/phishing\.example\/y/)
+    // Die einzigen Links der Seite sind die der Fußzeile, keiner kommt vom Besitzer.
+    const hrefs = [...html.matchAll(/href="([^"]*)"/g)].map((m) => m[1])
+    for (const h of hrefs) assert.match(h, /^\/_\//, h)
+  }
+})
+
+test('inboxPage: Satz zur Herkunft von Titel und Hinweis, fester Absender-Hinweis, Fußzeile (Relay)', () => {
+  const html = inboxPage({ title: 'Urlaubsfotos', note: 'Bitte nur JPG.' }, relayInboxLinks('Ab3dEf7h', BOX_ID))
+  assert.match(html, /Titel und Hinweis stammen von der Person, die dir den Link gegeben hat\./)
+  assert.equal(INBOX_OWNER_TEXT_NOTICE, 'Titel und Hinweis stammen von der Person, die dir den Link gegeben hat.')
+  assert.equal(
+    INBOX_SENDER_NOTICE_RELAY,
+    'Du schickst Dateien direkt an den Rechner der Person, die dir diesen Link gegeben hat. foldwing.online bekommt und speichert sie nicht. Schick nur, was du schicken darfst, und nur, wenn du weißt, wem.'
+  )
+  assert.ok(html.includes(INBOX_SENDER_NOTICE_RELAY))
+  assert.match(
+    html,
+    /<div class="foot"><a class="foot__link" href="\/_\/">Über foldwing\.online<\/a> · <a class="foot__link" href="\/_\/melden\?l=Ab3dEf7hZy9xW8vU7t">Melden<\/a> · <a class="foot__link" href="\/_\/regeln">Regeln<\/a> · <a class="foot__link" href="\/_\/impressum">Impressum<\/a> · <a class="foot__link" href="\/_\/datenschutz">Datenschutz<\/a><\/div>/
+  )
+  assert.match(html, /<h1 class="fname">Urlaubsfotos<\/h1>/)
+  assert.match(html, /<meta name="robots" content="noindex, nofollow">/)
+  assert.match(
+    html,
+    /<iframe class="einwurf__frame" src="\/_\/einwurf\/einwurf\.html#v=1&amp;t=Ab3dEf7hZy9xW8vU7t" sandbox="allow-scripts"/
+  )
+  assert.match(html, /\/Ab3dEf7hZy9xW8vU7t\/_font\/Geist-Variable\.woff2/, 'Schriften in der Relay-Familie')
+})
+
+test('inboxPage: eigene Domain – keine foldwing.online-Teile, Hash mit Familie, Schriften direkt', () => {
+  const html = inboxPage({ title: 'Urlaubsfotos', note: '' }, directInboxLinks(BOX_ID))
+  assert.doesNotMatch(html, /foldwing\.online/)
+  assert.doesNotMatch(html, /\/_\/melden/)
+  assert.match(html, /Du schickst Dateien direkt an den Rechner der Person, die dir diesen Link gegeben hat\. Schick nur, was du schicken darfst/)
+  assert.match(html, /src="\/_\/einwurf\/einwurf\.html#v=1&amp;t=Zy9xW8vU7t&amp;f=b" sandbox="allow-scripts"/)
+  assert.match(html, /url\('\/_font\/Geist-Variable\.woff2'\)/)
+  assert.doesNotMatch(html, /class="note"/, 'ohne Hinweis kein Absatz')
+  assert.match(html, /Titel und Hinweis stammen von der Person/)
+})
+
+test('inboxClosedPage: ruhig, ohne Titel, Hinweis und iframe; je Zustand ein eigener Satz', () => {
+  const links = relayInboxLinks('Ab3dEf7h', BOX_ID)
+  const texts = new Set<string>()
+  for (const state of ['closed', 'expired', 'blocked'] as const) {
+    const html = inboxClosedPage(state, links)
+    assert.doesNotMatch(html.toLowerCase(), /<script|<iframe/)
+    assert.doesNotMatch(html, /Titel und Hinweis stammen/)
+    assert.match(html, /<div class="empty"><p>/)
+    assert.match(html, /href="\/_\/melden\?l=Ab3dEf7hZy9xW8vU7t"/)
+    texts.add(/<div class="empty"><p>([^<]*)<\/p>/.exec(html)![1])
+  }
+  assert.equal(texts.size, 3)
+  assert.match(inboxClosedPage('expired', directInboxLinks(BOX_ID)), /abgelaufen/)
+})
+
+test('landingPage nimmt auch Briefkasten-Pfade als Familie (404-Seite mit passenden Schriften)', () => {
+  const html = landingPage('weg', relayInboxLinks('Ab3dEf7h', BOX_ID))
+  assert.match(html, /\/Ab3dEf7hZy9xW8vU7t\/_font\//)
 })

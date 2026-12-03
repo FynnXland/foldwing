@@ -3,10 +3,20 @@ import { createReadStream, promises as fsp } from 'fs'
 import { join } from 'path'
 import type { ShareStore, ShareMeta, ShareFile } from './store'
 import { isExpired, isBundle, bundleFile } from './store'
-import { sharePage, bundlePage, landingPage, GONE_TEXT, EXPIRED_TEXT } from './pages'
+import {
+  sharePage,
+  bundlePage,
+  landingPage,
+  inboxPage,
+  inboxClosedPage,
+  GONE_TEXT,
+  EXPIRED_TEXT
+} from './pages'
 import { buildPreview } from './preview'
 import { createZipStream, zipSize, type ZipEntry } from './zip-write'
-import { routeSharePath, type ShareLinks } from './links'
+import { routeSharePath, inboxLinksForShare, type InboxLinks, type ShareLinks } from './links'
+import type { InboxHttp } from './inbox-http'
+import { EINWURF_CSP } from '../einwurf/protocol'
 import { VIEWER_CSP, OCCT_FRAME_CSP, MAX_COMPANIONS, isCompanionName, modelFormat, type Companion } from '../viewer/formats'
 
 export interface ServerHandle {
@@ -23,6 +33,13 @@ export interface ServerHooks {
   deviceId?: () => string | null
   /** Ordner des gebauten 3D-Betrachters; Standard: `<resources>/viewer` (Tests setzen ihn). */
   viewerDir?: string
+  /**
+   * Briefkasten (Empfangen): HTTP-Seite des Einwurfs. Ohne diesen Hook gibt es keinen
+   * Briefkasten-Pfad (`/<T>/e`, `/<T>/up…`, `/b/<B>…`, `/_/einwurf/…` sind dann 404).
+   */
+  inbox?: InboxHttp
+  /** Ordner des gebauten Einwurf-Skripts; Standard: `<resources>/einwurf` (Tests setzen ihn). */
+  einwurfDir?: string
 }
 
 // ---- Vorschau-Zwischenspeicher ---------------------------------------------
@@ -166,14 +183,48 @@ async function handle(
     const path = decodeURIComponent(url.pathname)
     const ownDevice = hooks.deviceId?.() ?? null
 
+    // Freigabe-, Schriften- und Briefkasten-Pfade beider Familien; Relay-Pfade nur fürs eigene Gerät.
+    const route = path === '/' || path === '' || path === '/api/health' ? null : routeSharePath(path, ownDevice)
+
+    // Relay-Pfad eines fremden Geräts (oder ohne eigene ID): immer 404, in jeder Methode.
+    if (route?.kind === 'foreign') return sendPlain(res, 404, 'Nicht gefunden')
+
+    // Briefkasten-Pfade: nur mit Hook. Sonst verhalten sie sich wie jeder unbekannte Pfad (404).
+    const inbox = hooks.inbox
+    if (
+      route &&
+      !inbox &&
+      (route.kind === 'inbox-info' ||
+        route.kind === 'inbox-upload' ||
+        route.kind === 'inbox-page' ||
+        route.kind === 'einwurf')
+    ) {
+      return sendPlain(res, 404, 'Nicht gefunden')
+    }
+    if (inbox && route && (route.kind === 'inbox-info' || route.kind === 'inbox-upload')) {
+      // Auskunft und Upload prüfen ihre Methoden selbst (Upload erlaubt als einziges auch OPTIONS und POST).
+      if (route.kind === 'inbox-info') return await inbox.handleInfo(req, res, route.inboxId)
+      return await inbox.handleUpload(req, res, route.inboxId, route.op)
+    }
+
+    // Methoden-Schranke: Überall sonst nur Lesen. Nichts außerhalb von `/up…` nimmt einen Körper an.
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, {
+        Allow: 'GET, HEAD',
+        'Content-Type': 'text/plain; charset=utf-8',
+        'X-Content-Type-Options': 'nosniff',
+        Connection: 'close'
+      })
+      res.end('Methode nicht erlaubt')
+      return
+    }
+
     if (path === '/' || path === '') return sendHtml(res, 200, landingPage())
     if (path === '/api/health') {
       return sendJson(res, 200, { ok: true, app: 'Foldwing', device: ownDevice })
     }
 
-    // Freigabe- und Schriften-Pfade beider Familien; Relay-Pfade nur fürs eigene Gerät.
-    const route = routeSharePath(path, ownDevice)
-    if (!route || route.kind === 'foreign') return sendPlain(res, 404, 'Nicht gefunden')
+    if (!route) return sendPlain(res, 404, 'Nicht gefunden')
 
     // Selbst gehostete Geist-Schriften (kein CDN – Datenhoheit).
     if (route.kind === 'font') {
@@ -195,8 +246,28 @@ async function handle(
     }
 
     if (route.kind === 'viewer') return serveViewerFile(res, req, route.file, hooks)
+    if (route.kind === 'einwurf') {
+      return serveEinwurfFile(res, req, route.file, hooks)
+    }
+
+    // Briefkasten-Seite: direkt `/b/<B>`, über den Relay `/<T>` (siehe unten, vor den Freigaben).
+    if (route.kind === 'inbox-page') {
+      const data = inbox?.pageData(route.inboxId)
+      if (!data) return sendHtml(res, 404, landingPage(GONE_TEXT, route.links), route.links.family)
+      return sendInboxPage(res, route.links, data)
+    }
+    // (Auskunft und Upload sind oben schon erledigt; das hier engt nur den Typ ein.)
+    if (route.kind === 'inbox-info' || route.kind === 'inbox-upload') return sendPlain(res, 404, 'Nicht gefunden')
 
     const { links, shareId, fid: wantedFid } = route
+
+    // Über den Relay teilen sich Freigaben und Briefkästen den Namensraum: gibt es unter der
+    // ID einen Briefkasten, ist es seine Seite, sonst eine Freigabe.
+    if (route.kind === 'page' && !wantedFid && inbox) {
+      const il = inboxLinksForShare(links, shareId)
+      const data = il ? inbox.pageData(shareId) : null
+      if (il && data) return sendInboxPage(res, il, data)
+    }
 
     // Freigabe-Seite: Sammlung oder Einzeldatei, bzw. eine Datei aus einer Sammlung.
     if (route.kind === 'page') {
@@ -490,6 +561,59 @@ async function serveViewerFile(
   }
   res.writeHead(200, headers)
   res.end(req.method === 'HEAD' ? undefined : buf)
+}
+
+const EINWURF_TYPES: Record<string, string> = {
+  html: 'text/html; charset=utf-8',
+  js: 'text/javascript; charset=utf-8',
+  css: 'text/css; charset=utf-8'
+}
+
+/**
+ * Feste Dateien des Einwurfs (gebaut von scripts/build-einwurf.mjs): `einwurf.html` mit
+ * `EINWURF_CSP`, dazu Skript und Stil. Der Name ist in links.ts schon auf die drei Dateien
+ * beschränkt. Das Skript läuft in einer Sandbox mit leerer Herkunft und braucht deshalb
+ * CORS; dieselben Header wie beim 3D-Betrachter (und im Relay, `public/_headers`).
+ */
+async function serveEinwurfFile(
+  res: ServerResponse,
+  req: IncomingMessage,
+  file: string,
+  hooks: ServerHooks
+): Promise<void> {
+  const type = EINWURF_TYPES[file.slice(file.lastIndexOf('.') + 1)]
+  if (!type) return sendPlain(res, 404, 'Nicht gefunden')
+  const base =
+    hooks.einwurfDir ??
+    join((process as { resourcesPath?: string }).resourcesPath ?? join(process.cwd(), 'resources'), 'einwurf')
+  let buf: Buffer
+  try {
+    buf = await fsp.readFile(join(base, file))
+  } catch {
+    return sendPlain(res, 404, 'Nicht gefunden')
+  }
+  const headers: Record<string, string> = {
+    'Content-Type': type,
+    'Content-Length': String(buf.length),
+    'Cache-Control': 'no-cache',
+    'X-Content-Type-Options': 'nosniff',
+    'Access-Control-Allow-Origin': '*',
+    'Cross-Origin-Resource-Policy': 'cross-origin',
+    'Referrer-Policy': 'no-referrer'
+  }
+  if (file === 'einwurf.html') headers['Content-Security-Policy'] = EINWURF_CSP
+  res.writeHead(200, headers)
+  res.end(req.method === 'HEAD' ? undefined : buf)
+}
+
+/** Seite eines Briefkastens: offen mit Einwurf, sonst eine ruhige Hinweisseite. */
+function sendInboxPage(
+  res: ServerResponse,
+  links: InboxLinks,
+  data: { title: string; note: string; availability: 'open' | 'closed' | 'expired' | 'blocked' }
+): void {
+  if (data.availability === 'open') return sendHtml(res, 200, inboxPage(data, links), links.family)
+  return sendHtml(res, 404, inboxClosedPage(data.availability, links), links.family)
 }
 
 function sendJson(res: ServerResponse, code: number, body: unknown): void {
