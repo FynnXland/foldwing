@@ -17,6 +17,8 @@
     "src/main/**/*",
     "src/preload/**/*",
     "src/viewer/formats.ts",
+    "src/einwurf/protocol.ts",
+    "src/einwurf/sha256.ts",
     "electron.vite.config.ts"
   ]
 }

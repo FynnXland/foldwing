@@ -22,6 +22,8 @@
   "include": [
     "src/renderer/src/**/*",
     "src/viewer/formats.ts",
+    "src/einwurf/protocol.ts",
+    "src/einwurf/sha256.ts",
     "src/preload/index.d.ts"
   ]
 }
