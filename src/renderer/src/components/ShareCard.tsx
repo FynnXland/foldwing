@@ -59,6 +59,8 @@ function detectKind(name: string, mime: string): Kind {
 const VISIBLE_FILES = 5
 /** So lange wartet „Wirklich löschen?“ auf den zweiten Klick. */
 const CONFIRM_MS = 4000
+/** So lange nach dem Erscheinen von „Wirklich löschen?“ ein Klick noch nichts löscht (Doppelklick). */
+const CONFIRM_GUARD_MS = 400
 
 /** Ablauf in Worten, für die Auswahl in der Karte. */
 function expiryText(remaining: number | null): string {
@@ -73,6 +75,7 @@ export function ShareCard({ item, now, showPreview, onDelete, onSetExpiry }: Pro
   const [expanded, setExpanded] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const timers = useRef<number[]>([])
+  const armedAt = useRef(0)
   useEffect(
     () => () => {
       for (const t of timers.current) window.clearTimeout(t)
@@ -111,10 +114,16 @@ export function ShareCard({ item, now, showPreview, onDelete, onSetExpiry }: Pro
   }
 
   const askDelete = (): void => {
-    if (confirmDelete || item.status === 'failed') {
+    if (item.status === 'failed') {
       onDelete(item)
       return
     }
+    if (confirmDelete) {
+      // Ein Doppelklick auf den Papierkorb soll nicht gleich löschen.
+      if (Date.now() - armedAt.current >= CONFIRM_GUARD_MS) onDelete(item)
+      return
+    }
+    armedAt.current = Date.now()
     setConfirmDelete(true)
     later(() => setConfirmDelete(false), CONFIRM_MS)
   }
@@ -158,9 +167,46 @@ export function ShareCard({ item, now, showPreview, onDelete, onSetExpiry }: Pro
               <span className="ftile__pct">Wird vorbereitet · {pct} %</span>
             </div>
           ) : (
-            <div className="ftile__meta">{meta}</div>
+            <div className="ftile__meta">
+              {meta}
+              {item.status === 'done' && item.url && (
+                <>
+                  <span aria-hidden>·</span>
+                  <span className="expiry">
+                    <Icon name="clock" size={14} />
+                    <select
+                      className={`select select--quiet ${expirySoon ? 'select--soon' : ''}`}
+                      value=""
+                      aria-label={`Ablauf: ${expiryText(remaining)}. Ändern`}
+                      onChange={(e) => changeExpiry(e.target.value)}
+                    >
+                      <option value="" hidden>
+                        {expiryText(remaining)}
+                      </option>
+                      <optgroup label="Ablauf ändern">
+                        <option value="1">In 1 Stunde</option>
+                        <option value="24">In 24 Stunden</option>
+                        <option value="168">In 7 Tagen</option>
+                        <option value="720">In 30 Tagen</option>
+                        <option value="never">Nie</option>
+                      </optgroup>
+                    </select>
+                  </span>
+                </>
+              )}
+            </div>
           )}
         </div>
+        {item.status === 'done' && item.url && (
+          <button
+            className="icon-btn"
+            title="Im Browser öffnen"
+            aria-label="Im Browser öffnen"
+            onClick={open}
+          >
+            <Icon name="external" size={16} />
+          </button>
+        )}
         {item.status !== 'uploading' && (
           confirmDelete ? (
             <button className="btn btn--danger btn--sm" onClick={askDelete}>
@@ -211,52 +257,26 @@ export function ShareCard({ item, now, showPreview, onDelete, onSetExpiry }: Pro
       )}
 
       {item.status === 'done' && item.url && (
-        <>
-          <div className="linkfield">
-            <Icon name="link" size={16} />
-            <span className="linkfield__url" title={item.url}>
-              {item.url}
-            </span>
-            <button
-              className={`linkfield__btn ${copied === 'ok' ? 'linkfield__btn--copied' : ''}`}
-              onClick={copyLink}
-            >
-              <Icon name={copied === 'ok' ? 'check' : 'copy'} size={14} />
-              {copied === 'ok' ? 'Kopiert' : copied === 'fail' ? 'Ging nicht' : 'Link kopieren'}
-            </button>
-            <span className="sr-only" aria-live="polite">
-              {copied === 'ok' ? 'Link kopiert' : copied === 'fail' ? 'Kopieren hat nicht geklappt' : ''}
-            </span>
-          </div>
-
-          <div className="share-card__foot">
-            <span className="expiry">
-              <Icon name="clock" size={15} />
-              <select
-                className={`select ${expirySoon ? 'select--soon' : ''}`}
-                value=""
-                aria-label={`Ablauf: ${expiryText(remaining)}. Ändern`}
-                onChange={(e) => changeExpiry(e.target.value)}
-              >
-                <option value="" hidden>
-                  {expiryText(remaining)}
-                </option>
-                <optgroup label="Ablauf ändern">
-                  <option value="1">In 1 Stunde</option>
-                  <option value="24">In 24 Stunden</option>
-                  <option value="168">In 7 Tagen</option>
-                  <option value="720">In 30 Tagen</option>
-                  <option value="never">Nie</option>
-                </optgroup>
-              </select>
-            </span>
-            <span className="spacer" />
-            <button className="btn btn--ghost btn--sm" onClick={open}>
-              <Icon name="external" size={14} />
-              Im Browser öffnen
-            </button>
-          </div>
-        </>
+        <div className="linkfield">
+          <Icon name="link" size={16} />
+          <span className="linkfield__url" title={item.url}>
+            {item.url}
+          </span>
+          <button
+            className={`linkfield__btn ${copied === 'ok' ? 'linkfield__btn--copied' : ''}`}
+            onClick={copyLink}
+          >
+            <Icon name={copied === 'ok' ? 'check' : 'copy'} size={14} />
+            {copied === 'ok' ? 'Kopiert' : copied === 'fail' ? 'Nicht kopiert' : 'Link kopieren'}
+          </button>
+          <span className="sr-only" aria-live="polite">
+            {copied === 'ok'
+              ? 'Link kopiert'
+              : copied === 'fail'
+              ? 'Kopieren hat nicht geklappt. Markier den Link und kopier ihn von Hand.'
+              : ''}
+          </span>
+        </div>
       )}
 
       {item.status === 'failed' && (

@@ -3,6 +3,7 @@ import type { LinksInfo, LinkStatus, ServerInfo, ShareItem } from '../types'
 import { ShareCard } from './ShareCard'
 import { Dropzone } from './Dropzone'
 import { Icon } from './Icon'
+import { dotClass, shortState } from '../lib/link-status'
 
 interface Props {
   items: ShareItem[]
@@ -18,43 +19,6 @@ interface Props {
 const PREVIEW_KEY = 'foldwing.previews'
 /** Ab so vielen Freigaben lohnt sich das Suchfeld. */
 const SEARCH_FROM = 4
-
-/** Punkt-Farbe je Zustand der Links. */
-export function dotClass(s: LinkStatus | null): string {
-  switch (s?.state) {
-    case 'online':
-      return 'dot--ok'
-    case 'connecting':
-    case 'waiting':
-      return 'dot--busy'
-    case 'offline':
-    case 'error':
-    case 'blocked':
-      return 'dot--problem'
-    default:
-      return ''
-  }
-}
-
-/** Zustand der Links in zwei, drei Worten für die Zeile über der Ablage. */
-function shortState(s: LinkStatus): string {
-  switch (s.state) {
-    case 'online':
-      return 'erreichbar'
-    case 'connecting':
-      return 'verbindet … dauert meist ein paar Sekunden'
-    case 'waiting':
-      return 'wartet auf dich'
-    case 'resting':
-      return 'ruht, bis du etwas teilst'
-    case 'offline':
-      return 'gerade nicht erreichbar'
-    case 'blocked':
-      return 'gesperrt'
-    default:
-      return 'Störung, Näheres in den Einstellungen'
-  }
-}
 
 const host = (url: string): string => url.replace(/^https?:\/\//, '').replace(/\/$/, '')
 
@@ -153,23 +117,27 @@ export function ShareView({
         </div>
       )}
 
-      <p className="linkline" role="status">
-        <span className={`dot ${dotClass(linkStatus)}`} aria-hidden />
-        <span className="linkline__where">{where}</span>
-        {addr && <span className="linkline__addr">{addr}</span>}
-        {/* Kurz gefasst; den ganzen Satz zeigen Leiste und Einstellungen. */}
-        {linkStatus && <span>· {shortState(linkStatus)}</span>}
-        <button className="textlink" onClick={onOpenSettings}>
-          Ändern
-        </button>
-      </p>
+      {/* Mit Freigaben steht die Adresse in jedem Link, der Zustand oben in der Kopfzeile. */}
+      {!hasItems && (
+        <p className="linkline">
+          <span role="status" className="linkline__status">
+            <span className={`dot ${dotClass(linkStatus)}`} aria-hidden />
+            <span className="linkline__where">{where}</span>
+            {addr && <span className="linkline__addr">{addr}</span>}
+            {linkStatus && <span>· {shortState(linkStatus, true)}</span>}
+          </span>
+          <button className="textlink" onClick={onOpenSettings}>
+            Weg ändern
+          </button>
+        </p>
+      )}
 
       <Dropzone onUpload={onUpload} compact={hasItems} />
 
       {!hasItems ? (
         <p className="empty-note">
           Hier erscheinen deine Links. Jeder lässt sich kopieren, im Browser öffnen und mit einer
-          Ablaufzeit versehen. Sie funktionieren, solange die App läuft.
+          Ablaufzeit versehen.
         </p>
       ) : (
         <>

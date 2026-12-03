@@ -11,7 +11,7 @@ import type {
 import { captureHotkey, hotkeyLabel } from '../lib/hotkey'
 import { APP_NAME } from '../brand'
 import { Icon } from './Icon'
-import { dotClass } from './ShareView'
+import { dotClass } from '../lib/link-status'
 
 interface Props {
   server: ServerInfo | null
@@ -38,7 +38,7 @@ function modes(relayHost: string): { mode: LinkMode; title: string; desc: string
     {
       mode: 'relay',
       title: 'Über das Internet',
-      desc: `Der Link funktioniert überall. Er läuft über ${relayHost}, die Dateien bleiben auf deinem Rechner; der Relay reicht sie nur durch.`
+      desc: `Der Link funktioniert überall. Er läuft über ${relayHost}, die Dateien bleiben auf deinem Rechner und werden nur durchgereicht.`
     },
     {
       mode: 'lan',
@@ -345,7 +345,7 @@ export function SettingsView({
           <h2 className="setting-card__title" id="set-links">
             Links
           </h2>
-          <p className="setting-card__desc">Wie deine Links bei den Leuten ankommen, die sie öffnen.</p>
+          <p className="setting-card__desc">Über welchen Weg andere deine Links erreichen.</p>
 
           <div className="mode-list" role="radiogroup" aria-labelledby="set-links">
             {modes(relayHost).map((m) => {
@@ -549,7 +549,7 @@ export function SettingsView({
                 ? cap.hotkeyActive
                   ? `Bereit: ${hotkeyText}.`
                   : 'Das Kürzel ist schon von einem anderen Programm belegt. Nimm unten ein anderes.'
-                : 'Ist aus.'
+                : undefined
             }
             checked={cap?.enabled ?? false}
             onChange={(v) => void patchCap({ enabled: v })}

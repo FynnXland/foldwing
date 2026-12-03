@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef } from 'react'
 import { Icon } from './Icon'
 
 interface Props {
@@ -9,37 +9,25 @@ interface Props {
 
 /**
  * Ablage-Fläche, der Fokus der Teilen-Ansicht. Ein echter Knopf: Klick, Enter
- * oder Leertaste öffnen die Dateiauswahl, Ziehen und Ablegen geht auch.
+ * oder Leertaste öffnen die Dateiauswahl. Ziehen und Ablegen nimmt das ganze
+ * Fenster an (App.tsx), nicht nur diese Fläche.
  */
 export function Dropzone({ onUpload, compact = false }: Props): JSX.Element {
-  const [over, setOver] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
-
-  const handleDrop = (e: React.DragEvent): void => {
-    e.preventDefault()
-    setOver(false)
-    if (e.dataTransfer.files.length) onUpload(e.dataTransfer.files)
-  }
 
   return (
     <>
       <button
         type="button"
-        className={`dropzone ${compact ? 'dropzone--compact' : ''} ${over ? 'dropzone--over' : ''}`}
+        className={`dropzone ${compact ? 'dropzone--compact' : ''}`}
         onClick={() => inputRef.current?.click()}
-        onDragOver={(e) => {
-          e.preventDefault()
-          setOver(true)
-        }}
-        onDragLeave={() => setOver(false)}
-        onDrop={handleDrop}
       >
         <span className="dropzone__icon" aria-hidden>
           <Icon name="upload" size={compact ? 20 : 24} />
         </span>
         <span>
           <span className="dropzone__title">
-            {over ? 'Loslassen zum Teilen' : compact ? 'Weitere Dateien hier ablegen' : 'Dateien hier ablegen'}
+            {compact ? 'Weitere Dateien hier ablegen' : 'Dateien hier ablegen'}
           </span>
           <span className="dropzone__hint" style={{ display: 'block' }}>
             oder klicken und auswählen. Mehrere Dateien bekommen einen gemeinsamen Link.

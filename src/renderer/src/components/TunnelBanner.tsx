@@ -84,10 +84,7 @@ export function TunnelBanner({ status, onOpenSettings, onShowNotice, noticeHidde
         {problem ? (
           status.text
         ) : (
-          <>
-            Deine Links funktionieren, solange {APP_NAME} läuft. Beendest du die App, sind sie nicht
-            mehr erreichbar.
-          </>
+          `Deine Links gehen nur, solange ${APP_NAME} läuft.`
         )}
       </span>
       {problem && (

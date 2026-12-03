@@ -5,10 +5,8 @@ interface Props {
 }
 
 export type IconName =
-  | 'sun'
-  | 'moon'
   | 'upload'
-  | 'settings'
+  | 'gear'
   | 'image'
   | 'video'
   | 'file'
@@ -34,17 +32,11 @@ export type IconName =
   | 'clock'
   | 'alert'
 
-// Icons, die als Fläche (gefüllt) statt als Linie gezeichnet werden.
-const FILLED = new Set<IconName>(['settings'])
-
 // Schlichte Linien-Icons (currentColor), eigene Pfade; ersetzen die früheren Emojis.
 const PATHS: Record<IconName, string> = {
-  sun: 'M12 3v2M12 19v2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M3 12h2M19 12h2M5.6 18.4l1.4-1.4M17 7l1.4-1.4|circle:12,12,4',
-  moon: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z',
   upload: 'M12 15V3M8 7l4-4 4 4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
-  // Vollflächiges Zahnrad (Material-Stil) – klar erkennbar, mit ausgestanzter Nabe.
-  settings:
-    'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z',
+  // Zahnrad als Linie: acht Zähne, runde Nabe.
+  gear: 'M9.87 5.12L10.09 2.59L13.91 2.59L14.13 5.12L15.36 5.63L17.3 4L20 6.7L18.37 8.64L18.88 9.87L21.41 10.09L21.41 13.91L18.88 14.13L18.37 15.36L20 17.3L17.3 20L15.36 18.37L14.13 18.88L13.91 21.41L10.09 21.41L9.87 18.88L8.64 18.37L6.7 20L4 17.3L5.63 15.36L5.12 14.13L2.59 13.91L2.59 10.09L5.12 9.87L5.63 8.64L4 6.7L6.7 4L8.64 5.63z|circle:12,12,3',
   image: 'M3 5h18v14H3z|circle:8.5,10,1.5|M21 16l-5-5-9 8',
   video: 'M15 8l6-3v14l-6-3M3 6h12v12H3z',
   file: 'M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6',
@@ -74,18 +66,16 @@ const PATHS: Record<IconName, string> = {
 
 export function Icon({ name, size = 18, className }: Props): JSX.Element {
   const parts = PATHS[name].split('|')
-  const filled = FILLED.has(name)
   return (
     <svg
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      fill={filled ? 'currentColor' : 'none'}
-      stroke={filled ? 'none' : 'currentColor'}
+      fill="none"
+      stroke="currentColor"
       strokeWidth={1.8}
       strokeLinecap="round"
       strokeLinejoin="round"
-      fillRule="evenodd"
       className={className}
       aria-hidden
     >

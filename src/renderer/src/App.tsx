@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { uploadBundle, uploadShare } from './lib/upload'
 import { BUNDLE_MIME } from './types'
 import type { LinksInfo, LinkStatus, ServerInfo, ShareItem } from './types'
@@ -8,12 +8,21 @@ import { SettingsView } from './components/SettingsView'
 import { TunnelBanner } from './components/TunnelBanner'
 import { UpdateBanner } from './components/UpdateBanner'
 import { RelayNotice } from './components/RelayNotice'
+import { Icon } from './components/Icon'
+import { AREAS, type View } from './areas'
 import type { AppInfo, UpdateStatus } from './types'
 
 type Theme = 'dark' | 'light'
-type View = 'shares' | 'settings'
 
 const THEME_KEY = 'foldwing.theme'
+
+/** Fensterfarbe je Thema, dieselbe wie --bg-base; die Windows-Knöpfe sitzen auf dieser Farbe. */
+const BAR_COLORS = {
+  dark: { color: '#0c0f13', symbolColor: '#eef1f5' },
+  light: { color: '#f6f8fa', symbolColor: '#151a20' }
+}
+/** So lange gilt die Überblendung beim Themenwechsel (styles.css, data-theme-switching). */
+const THEME_FADE_MS = 300
 
 /**
  * Fehlertext für die Karte. Fehler aus dem Main-Prozess kommen über IPC mit
@@ -86,12 +95,18 @@ export default function App(): JSX.Element {
       /* Bridge (noch) nicht da – localStorage genügt dann */
     }
     // Nativen Fenster-Schaltflächen (Minimieren/Maximieren/Schließen) an die Optik anpassen.
-    window.foldwing.setTitleBarOverlay(
-      theme === 'dark'
-        ? { color: '#151a20', symbolColor: '#eef1f5' }
-        : { color: '#ffffff', symbolColor: '#151a20' }
-    )
+    window.foldwing.setTitleBarOverlay(BAR_COLORS[theme])
   }, [theme])
+
+  // Überblendung nur, solange das Thema wechselt; sonst bliebe jeder Hover 220 ms träge.
+  const fadeTimer = useRef<number | undefined>(undefined)
+  const changeTheme = useCallback((next: Theme) => {
+    const root = document.documentElement
+    root.dataset.themeSwitching = ''
+    window.clearTimeout(fadeTimer.current)
+    fadeTimer.current = window.setTimeout(() => delete root.dataset.themeSwitching, THEME_FADE_MS)
+    setTheme(next)
+  }, [])
 
   const refreshServer = useCallback(async () => {
     setServer(await window.foldwing.serverInfo())
@@ -322,13 +337,78 @@ export default function App(): JSX.Element {
     return unsub
   }, [])
 
-  const toggleTheme = (): void => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))
+  // Ganzes Fenster als Ablageziel: beim Ziehen von Dateien zeigt eine Fläche, wo es hingeht.
+  const [dragging, setDragging] = useState(false)
+  useEffect(() => {
+    let depth = 0
+    const hasFiles = (e: DragEvent): boolean => !!e.dataTransfer?.types.includes('Files')
+    const onEnter = (e: DragEvent): void => {
+      if (!hasFiles(e)) return
+      depth++
+      setDragging(true)
+    }
+    const onOver = (e: DragEvent): void => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+    }
+    const onLeave = (e: DragEvent): void => {
+      if (!hasFiles(e)) return
+      depth = Math.max(0, depth - 1)
+      if (depth === 0) setDragging(false)
+    }
+    const onDrop = (e: DragEvent): void => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      depth = 0
+      setDragging(false)
+      const files = e.dataTransfer?.files
+      if (files?.length) {
+        setView(AREAS[0].id)
+        handleUpload(files)
+      }
+    }
+    window.addEventListener('dragenter', onEnter)
+    window.addEventListener('dragover', onOver)
+    window.addEventListener('dragleave', onLeave)
+    window.addEventListener('drop', onDrop)
+    return () => {
+      window.removeEventListener('dragenter', onEnter)
+      window.removeEventListener('dragover', onOver)
+      window.removeEventListener('dragleave', onLeave)
+      window.removeEventListener('drop', onDrop)
+    }
+  }, [handleUpload])
+
+  // Strg+1 … Strg+9 wählen die Bereiche, Strg+Komma die Einstellungen.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
+      if (e.key === ',') {
+        e.preventDefault()
+        setView('settings')
+        return
+      }
+      const area = /^[1-9]$/.test(e.key) ? AREAS[Number(e.key) - 1] : undefined
+      if (area) {
+        e.preventDefault()
+        setView(area.id)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  // Einstellungen, Abschnitt „Links“ (der Zustand in der Kopfzeile führt hierher).
+  const openLinkSettings = useCallback(() => {
+    setView('settings')
+    requestAnimationFrame(() => document.getElementById('set-links')?.scrollIntoView({ block: 'start' }))
+  }, [])
 
   return (
     <div className="app">
-      <Header theme={theme} onToggleTheme={toggleTheme} view={view} onNavigate={setView} />
+      <Header view={view} onNavigate={setView} linkStatus={linkStatus} onOpenLinkSettings={openLinkSettings} />
       <div className="app__scroll">
-        <main className={`app__main ${view === 'settings' ? 'app__main--wide' : ''}`}>
+        <main className="app__main">
           <UpdateBanner
             status={update}
             releasesUrl={about?.releasesUrl ?? ''}
@@ -347,7 +427,7 @@ export default function App(): JSX.Element {
             <SettingsView
               server={server}
               theme={theme}
-              onSetTheme={setTheme}
+              onSetTheme={changeTheme}
               links={links}
               linkStatus={linkStatus}
               onLinksChanged={handleLinksChanged}
@@ -366,6 +446,15 @@ export default function App(): JSX.Element {
           )}
         </main>
       </div>
+      {dragging && (
+        <div className="dropveil" aria-hidden>
+          <div className="dropveil__box">
+            <Icon name="upload" size={28} />
+            <span className="dropveil__title">Loslassen zum Teilen</span>
+            <span className="dropveil__hint">Mehrere Dateien bekommen einen gemeinsamen Link.</span>
+          </div>
+        </div>
+      )}
       {/* Vor der ersten Anmeldung beim Relay: kurzer Hinweis, erst „Okay“ meldet an. */}
       {linkStatus?.state === 'waiting' && links && !noticeHidden && (
         <RelayNotice

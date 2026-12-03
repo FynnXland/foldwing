@@ -640,8 +640,8 @@ function windowColors(dark: boolean): {
   bar: { color: string; symbolColor: string; height: number }
 } {
   return dark
-    ? { bg: '#0c0f13', bar: { color: '#151a20', symbolColor: '#eef1f5', height: 44 } }
-    : { bg: '#f6f8fa', bar: { color: '#ffffff', symbolColor: '#151a20', height: 44 } }
+    ? { bg: '#0c0f13', bar: { color: '#0c0f13', symbolColor: '#eef1f5', height: 44 } }
+    : { bg: '#f6f8fa', bar: { color: '#f6f8fa', symbolColor: '#151a20', height: 44 } }
 }
 
 function createWindow(): void {

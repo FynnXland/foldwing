@@ -64,8 +64,8 @@ einem eigenen Rahmen. Mehr dazu (englisch):
 
 ## Betriebsarten
 
-Die Betriebsart wählst du im Reiter *Einstellungen* unter *Links* oder mit *Ändern* in der
-Statuszeile über der Ablage.
+Die Betriebsart wählst du in den Einstellungen (Zahnrad oben rechts) unter *Links* oder mit
+*Weg ändern* in der Statuszeile über der Ablage.
 
 | Betriebsart | So sehen Links aus | Was deinen PC verlässt |
 |---|---|---|
