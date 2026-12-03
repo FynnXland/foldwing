@@ -241,3 +241,41 @@ test('ConfigStore: lan-Datei wird beim Laden auf relay/unbestätigt gesetzt und 
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('Briefkasten-Config: Standardwerte, Notschalter an, Hinweis offen', () => {
+  const { config } = migrateConfig({ configVersion: CONFIG_VERSION })
+  assert.deepEqual(config.inbox, {
+    enabled: true,
+    dir: '',
+    defaultTtlHours: 168,
+    defaultMaxBytes: 10 * 1024 ** 3,
+    notify: true,
+    noticeVersion: 0
+  })
+})
+
+test('Briefkasten-Config: ältere Datei ohne Schlüssel wird ergänzt und zurückgeschrieben', () => {
+  const { config, changed } = migrateConfig({ configVersion: CONFIG_VERSION, port: 8787 })
+  assert.equal(changed, true)
+  assert.equal(config.inbox.enabled, true)
+})
+
+test('Briefkasten-Config: gültige Werte bleiben, ungültige fallen auf den Standard', () => {
+  const good = migrateConfig({
+    configVersion: CONFIG_VERSION,
+    inbox: { enabled: false, dir: 'D:\\Post', defaultTtlHours: 720, defaultMaxBytes: 50 * 1024 ** 3, notify: false, noticeVersion: 1 }
+  }).config.inbox
+  assert.deepEqual(good, { enabled: false, dir: 'D:\\Post', defaultTtlHours: 720, defaultMaxBytes: 50 * 1024 ** 3, notify: false, noticeVersion: 1 })
+
+  const GiB = 1024 ** 3
+  for (const bytes of [0, 1.5 * GiB, 101 * GiB, 0.5 * GiB, -GiB, '10', null, NaN]) {
+    assert.equal(migrateConfig({ configVersion: CONFIG_VERSION, inbox: { defaultMaxBytes: bytes } }).config.inbox.defaultMaxBytes, 10 * GiB, String(bytes))
+  }
+  for (const h of [0, 5, 169, -24, '24', null]) {
+    assert.equal(migrateConfig({ configVersion: CONFIG_VERSION, inbox: { defaultTtlHours: h } }).config.inbox.defaultTtlHours, 168, String(h))
+  }
+  const junk = migrateConfig({ configVersion: CONFIG_VERSION, inbox: { enabled: 'ja', dir: 5, notify: 1, noticeVersion: -3 } }).config.inbox
+  assert.deepEqual(junk, DEFAULTS.inbox)
+  assert.equal(migrateConfig({ configVersion: CONFIG_VERSION, inbox: 'x' }).config.inbox.enabled, true)
+  assert.equal(migrateConfig({ configVersion: CONFIG_VERSION, inbox: { noticeVersion: 1.5 } }).config.inbox.noticeVersion, 0)
+})

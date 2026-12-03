@@ -13,7 +13,7 @@ import {
   safeStorage,
   type Rectangle
 } from 'electron'
-import { join, basename, dirname } from 'path'
+import { join, basename, dirname, isAbsolute, resolve } from 'path'
 import { appendFileSync, createReadStream, existsSync, promises as fsp } from 'fs'
 import {
   isWindows,
@@ -33,7 +33,30 @@ import {
 } from './context-menu'
 import { ShareStore, ShareMeta } from './store'
 import { startServer, clearPreviewCache, ServerHandle, ServerHooks } from './server'
-import { scanFile, findScanCommand } from './scanner'
+import { scanFile, findScanCommand, scanTimeoutMs } from './scanner'
+import { InboxStore, InboxLimitError } from './inbox-store'
+import { InboxHttp } from './inbox-http'
+import { inboxAvailability } from './inbox-policy'
+import { inboxEnabled, inboxNoticeAccepted, shouldCreateInboxStore, INBOX_NOTICE_VERSION } from './inbox-gate'
+import {
+  isInsideDir,
+  parseCreate,
+  parseEntryDelete,
+  parseEntryRef,
+  parseIdArg,
+  parseRenew,
+  parseUpdate,
+  resolveInboxDir,
+  toInboxView,
+  type InboxView
+} from './inbox-ipc'
+import {
+  ArrivalBatcher,
+  TrailingThrottle,
+  collectArrivals,
+  describeBatch,
+  type BatchItem
+} from './inbox-notify'
 import {
   initCapture,
   updateHotkey,
@@ -159,6 +182,19 @@ let parkedWin: BrowserWindow | null = null
 let idleSince: number | null = null
 let holdUntil = 0
 let activeShareCount = 0
+let activeInboxCount = 0
+
+// Briefkasten (Empfangen): Ablage und HTTP-Hook entstehen erst, wenn es Briefkästen
+// gibt oder die Oberfläche sie braucht (Speicher im Leerlauf). Solange sie fehlen, hat
+// der Server keinen Hook und alle Briefkasten-Pfade antworten 404.
+let inboxStore: InboxStore | null = null
+let inboxHttp: InboxHttp | null = null
+let inboxStarting: Promise<InboxStore | null> | null = null
+/** Eingänge, die schon gemeldet (oder beim Start schon da) waren. */
+const inboxSeen = new Set<string>()
+let inboxBatcher: ArrivalBatcher | null = null
+let inboxChangedThrottle: TrailingThrottle | null = null
+let inboxReconcileThrottle: TrailingThrottle | null = null
 
 // Wiederkehrende Timer als Modulvariablen, damit der Beenden-Pfad sie sicher räumt
 // (sonst hält ein laufendes Intervall den Prozess am Leben oder greift auf schon
@@ -437,6 +473,7 @@ function refreshTrayTooltip(): void {
       hotkey: cfg.capture.hotkey,
       hotkeyActive: isHotkeyActive(),
       activeShares: activeShareCount,
+      openInboxes: activeInboxCount,
       link: linkStatus().state,
       platform: process.platform
     })
@@ -562,6 +599,7 @@ function broadcastLinkStatus(): void {
 
 /** Alle Links neu berechnen und der Oberfläche melden (Betriebsart oder Geräte-ID geändert). */
 async function broadcastShareUrls(): Promise<void> {
+  inboxChangedThrottle?.trigger() // Briefkasten-Links hängen an derselben Geräte-ID und Betriebsart
   const list = await store.list()
   broadcast(
     'shares:urls',
@@ -837,6 +875,10 @@ app.whenReady().then(async () => {
   })
   refreshTrayTooltip() // der Hotkey steht erst jetzt fest
 
+  // Gibt es schon Briefkästen auf der Platte, jetzt die Ablage laden, dann abgleichen
+  // (ein offener Briefkasten hält Server und Tunnel am Leben). Sonst bleibt sie aus.
+  await ensureInbox(false)
+
   // Abgleichen, ob es etwas zu teilen gibt – nur dann starten Server und Tunnel.
   void reconcileSharing()
 
@@ -900,6 +942,9 @@ async function shutdownAll(): Promise<void> {
   for (const t of [sweepTimer, parkTimer]) if (t) clearInterval(t)
   for (const t of [recheckTimer, deferredTimer]) if (t) clearTimeout(t)
   sweepTimer = recheckTimer = deferredTimer = null
+  inboxBatcher?.dispose()
+  inboxChangedThrottle?.dispose()
+  inboxReconcileThrottle?.dispose()
   unparkMainWindow()
   // Erst abmelden (der Relay zeigt Besuchern dann gleich „nicht online“), dann
   // den Tunnel beenden. Höchstens 2 s – das Gesamt-Timeout unten bleibt das Netz.
@@ -933,14 +978,16 @@ app.on('before-quit', (event) => {
  */
 const SERVER_HOST = '127.0.0.1'
 
+/** Hooks des Servers; `inbox` kommt dazu, sobald die Briefkasten-Ablage besteht (der Server liest ihn je Anfrage). */
+const serverHooks: ServerHooks = { deviceId: currentDeviceId }
+
 async function startEmbeddedServer(): Promise<void> {
   const cfg = config.get()
-  const hooks: ServerHooks = { deviceId: currentDeviceId }
   try {
-    serverHandle = await startServer(store, cfg.port, hooks, SERVER_HOST)
+    serverHandle = await startServer(store, cfg.port, serverHooks, SERVER_HOST)
   } catch {
     // Port belegt -> vom System einen freien wählen lassen.
-    serverHandle = await startServer(store, 0, hooks, SERVER_HOST)
+    serverHandle = await startServer(store, 0, serverHooks, SERVER_HOST)
   }
 }
 
@@ -1038,10 +1085,20 @@ function reconcileSharing(): Promise<void> {
     }
     const now = Date.now()
     const expiries = (await store.list()).map((m) => m.expiresAt)
+    // Briefkästen: nur nicht geschlossene halten Server und Tunnel am Leben. Ein Upload,
+    // der schon läuft (oder noch geprüft wird, der Absender fragt den Stand ab), darf
+    // auch auf einem geschlossenen oder abgelaufenen Briefkasten zu Ende kommen.
+    const boxes = inboxStore ? inboxStore.listInboxes() : []
+    const inboxExpiries = boxes.filter((b) => b.closedAt === undefined).map((b) => b.expiresAt)
+    const inboxBusy =
+      !!inboxStore &&
+      boxes.some((b) => inboxStore!.listEntries(b.id).some((e) => e.state === 'receiving' || e.state === 'checking'))
+    activeInboxCount = boxes.filter((b) => inboxAvailability(b, now) === 'open').length
     const decision = decideSharing({
       now,
       shareExpiries: expiries,
-      uploading: store.hasPendingUploads(),
+      inboxExpiries,
+      uploading: store.hasPendingUploads() || inboxBusy,
       holdUntil,
       running: !!serverHandle,
       idleSince
@@ -1117,7 +1174,335 @@ async function sweepTick(): Promise<void> {
   } catch (e) {
     logError('Aufräumen', e)
   }
+  if (inboxStore && inboxStore.listInboxes().length > 0) {
+    try {
+      await inboxStore.sweep()
+      inboxHttp?.sweep()
+      checkArrivals()
+    } catch (e) {
+      logError('Briefkasten aufräumen', e)
+    }
+  }
   await reconcileSharing()
+}
+
+// ---- Briefkasten (Empfangen) --------------------------------------------------------
+
+/** Zielordner der Eingänge laut Einstellung (leer = Downloads/Foldwing). */
+function inboxTargetDir(): string {
+  return resolveInboxDir(config.get().inbox.dir, app.getPath('downloads'))
+}
+
+/** Liegen schon Briefkästen auf der Platte? (Ohne etwas anzulegen.) */
+async function hasStoredInboxes(): Promise<boolean> {
+  try {
+    const names = await fsp.readdir(join(app.getPath('userData'), 'inbox'))
+    return names.some((n) => n.endsWith('.json'))
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Die Ablage des Briefkastens bei Bedarf anlegen und an den Server hängen. `requested`:
+ * die Oberfläche braucht sie jetzt (dann entsteht sie auch ohne Briefkästen). null, wenn
+ * der Notschalter aus ist oder nichts zu tun ist.
+ */
+function ensureInbox(requested: boolean): Promise<InboxStore | null> {
+  if (inboxStore) return Promise.resolve(inboxStore)
+  if (!inboxEnabled({ configEnabled: config.get().inbox.enabled })) return Promise.resolve(null)
+  if (inboxStarting) return inboxStarting
+  const p = (async (): Promise<InboxStore | null> => {
+    try {
+      const stored = requested ? true : await hasStoredInboxes()
+      if (!shouldCreateInboxStore({ enabled: true, hasStoredInboxes: stored, requested })) return null
+      const s = new InboxStore({
+        dataDir: app.getPath('userData'),
+        targetDir: inboxTargetDir,
+        // Der Virenscan prüft die .part-Datei vor dem Verschieben; Zeitlimit wächst mit der Größe.
+        scan: async (path, size) => (config.get().scanUploads ? scanFile(path, scanTimeoutMs(size)) : 'unavailable')
+      })
+      await s.init()
+      inboxBatcher = new ArrivalBatcher(flushArrivals)
+      inboxChangedThrottle = new TrailingThrottle(() => broadcast('inbox:changed', {}), 1_000)
+      inboxReconcileThrottle = new TrailingThrottle(() => void reconcileSharing(), 1_000)
+      // Was beim Start schon da ist, meldet niemand als „neu“.
+      for (const b of s.listInboxes()) collectArrivals(s.listEntries(b.id), inboxSeen)
+      inboxHttp = new InboxHttp({
+        store: s,
+        isBlocked: () => relay.getStatus().state === 'blocked',
+        onChange: inboxChanged
+      })
+      inboxStore = s
+      serverHooks.inbox = inboxHttp
+      // Prüfungen, die beim Beenden liefen, laufen jetzt weiter; danach einmal melden.
+      void s.idle().then(() => inboxChanged(null))
+      return s
+    } catch (e) {
+      logError('Briefkasten starten', e)
+      return null
+    }
+  })()
+  inboxStarting = p
+  void p.finally(() => {
+    if (inboxStarting === p) inboxStarting = null
+  })
+  return p
+}
+
+/** Ein Absender hat etwas geändert (Teil, fertig, verworfen, Prüfung durch): Oberfläche und Teilen nachziehen. */
+function inboxChanged(inboxId: string | null): void {
+  checkArrivals(inboxId)
+  inboxChangedThrottle?.trigger()
+  inboxReconcileThrottle?.trigger()
+}
+
+/** Neu abgeschlossene Eingänge (angekommen oder als Fund gelöscht) an den Bündler geben. */
+function checkArrivals(onlyInbox: string | null = null): void {
+  const s = inboxStore
+  if (!s || !inboxBatcher) return
+  for (const b of s.listInboxes()) {
+    if (onlyInbox !== null && b.id !== onlyInbox) continue
+    for (const e of collectArrivals(s.listEntries(b.id), inboxSeen)) {
+      inboxBatcher.add({ inboxId: b.id, title: b.title, name: e.name, infected: e.state === 'infected' })
+    }
+  }
+}
+
+/** Fünf Sekunden Eingänge gesammelt: der Oberfläche melden, dazu (wenn gewollt) eine Systemmeldung. */
+function flushArrivals(items: BatchItem[]): void {
+  for (const it of items) {
+    broadcast('inbox:received', {
+      inboxId: it.inboxId,
+      title: it.title,
+      received: it.received,
+      infected: it.infected
+    })
+    if (config.get().inbox.notify) {
+      const m = describeBatch(it)
+      notify(m.title, m.body)
+    }
+  }
+}
+
+/** Teilbarer Link eines Briefkastens (Relay: wie bei Freigaben; Domain: `/b/<B>`). */
+function inboxUrl(id: string): string {
+  if (config.get().linkMode === 'relay') return relayShareUrl(RELAY_BASE, relayIdentity().deviceId, id)
+  const base = domainBase()
+  return base ? `${base}/b/${id}` : ''
+}
+
+function inboxView(s: InboxStore, id: string): InboxView | null {
+  const b = s.getInbox(id)
+  if (!b) return null
+  const u = s.usage(id)
+  const blocked = relay.getStatus().state === 'blocked'
+  return toInboxView(b, s.listEntries(id), u, inboxAvailability(b, Date.now(), blocked), inboxUrl(id))
+}
+
+/** Datei eines angenommenen Eintrags – nur, wenn sie wirklich im Ordner ihres Briefkastens liegt und existiert. */
+async function inboxEntryFile(s: InboxStore, inboxId: string, entryId: string): Promise<string | null> {
+  const b = s.getInbox(inboxId)
+  const e = s.getEntry(inboxId, entryId)
+  const path = s.entryPath(inboxId, entryId)
+  if (!b || !e || !path) return null
+  if (!isInsideDir(join(e.root, b.dirName), path)) return null
+  try {
+    return (await fsp.stat(path)).isFile() ? path : null
+  } catch {
+    return null
+  }
+}
+
+type InboxFail = { ok: false; error: 'off' | 'bad_input' | 'not_found' | 'notice' | 'too_many' | 'missing' | 'cancelled' | 'trash' | 'failed' }
+const inboxFail = (error: InboxFail['error']): InboxFail => ({ ok: false, error })
+
+/**
+ * `inbox:*` immer registrieren; ist der Briefkasten aus, antwortet jeder Aufruf „aus“, ohne
+ * etwas anzulegen. Sonst entsteht die Ablage beim ersten Aufruf. Jeder Fehler wird zu einem festen Code.
+ */
+function inboxHandle(channel: string, fn: (s: InboxStore, args: unknown) => Promise<object>): void {
+  ipcMain.handle(channel, async (_e, args: unknown) => {
+    if (!inboxEnabled({ configEnabled: config.get().inbox.enabled })) return inboxFail('off')
+    try {
+      const s = await ensureInbox(true)
+      if (!s) return inboxFail('off')
+      return await fn(s, args)
+    } catch (e) {
+      logError(channel, e)
+      return inboxFail('failed')
+    }
+  })
+}
+
+function registerInboxIpc(): void {
+  const done = (): void => {
+    inboxChangedThrottle?.trigger()
+    void reconcileSharing()
+  }
+
+  inboxHandle('inbox:list', async (s) => {
+    const cfg = config.get()
+    return {
+      ok: true as const,
+      noticeAccepted: inboxNoticeAccepted(cfg.inbox.noticeVersion),
+      relayAccepted: relayAccepted(cfg),
+      dir: inboxTargetDir(),
+      defaults: {
+        ttlHours: cfg.inbox.defaultTtlHours,
+        maxGiB: Math.round(cfg.inbox.defaultMaxBytes / 1024 ** 3),
+        notify: cfg.inbox.notify
+      },
+      inboxes: s
+        .listInboxes()
+        .map((b) => inboxView(s, b.id))
+        .filter((v): v is InboxView => v !== null)
+    }
+  })
+
+  inboxHandle('inbox:create', async (s, args) => {
+    const cfg = config.get()
+    // Ohne bestätigten Hinweis (Block H2) legt nichts an.
+    if (!inboxNoticeAccepted(cfg.inbox.noticeVersion)) return inboxFail('notice')
+    const p = parseCreate(args, { ttlMs: cfg.inbox.defaultTtlHours * 3_600_000, maxBytes: cfg.inbox.defaultMaxBytes })
+    if (!p.ok) return inboxFail('bad_input')
+    let meta
+    try {
+      meta = await s.createInbox({
+        title: p.value.title,
+        note: p.value.note,
+        ttlMs: p.value.ttlMs,
+        limits: { maxTotalBytes: p.value.maxBytes, maxFileBytes: p.value.maxBytes }
+      })
+    } catch (e) {
+      if (e instanceof InboxLimitError) return inboxFail('too_many')
+      throw e
+    }
+    done()
+    return { ok: true as const, inbox: inboxView(s, meta.id) }
+  })
+
+  inboxHandle('inbox:update', async (s, args) => {
+    const p = parseUpdate(args)
+    if (!p.ok) return inboxFail('bad_input')
+    const v = p.value
+    const meta = await s.updateInbox(v.id, {
+      title: v.title,
+      note: v.note,
+      expiresAt: v.ttlMs === undefined ? undefined : v.ttlMs === null ? null : Date.now() + v.ttlMs,
+      limits: v.maxBytes === undefined ? undefined : { maxTotalBytes: v.maxBytes, maxFileBytes: v.maxBytes }
+    })
+    if (!meta) return inboxFail('not_found')
+    done()
+    return { ok: true as const, inbox: inboxView(s, meta.id) }
+  })
+
+  inboxHandle('inbox:close', async (s, args) => {
+    const id = parseIdArg(args)
+    if (!id.ok) return inboxFail('bad_input')
+    const meta = await s.closeInbox(id.value)
+    if (!meta) return inboxFail('not_found')
+    done()
+    return { ok: true as const, inbox: inboxView(s, meta.id) }
+  })
+
+  // Neuer Link: wartet, bis stehende Teile ihre Sperre freigeben (bis 30 s). Das Handle ist
+  // asynchron und hängt nicht an der Kette des Teilens, hält also weder Oberfläche noch Server auf.
+  inboxHandle('inbox:renew', async (s, args) => {
+    const p = parseRenew(args)
+    if (!p.ok) return inboxFail('bad_input')
+    const meta = await s.renewInbox(p.value.id, p.value.ttlMs)
+    if (!meta) return inboxFail('not_found')
+    done()
+    return { ok: true as const, inbox: inboxView(s, meta.id) }
+  })
+
+  // Entfernt den Briefkasten und die Liste; die schon abgelegten Dateien bleiben im Ordner.
+  inboxHandle('inbox:delete', async (s, args) => {
+    const id = parseIdArg(args)
+    if (!id.ok) return inboxFail('bad_input')
+    if (!(await s.deleteInbox(id.value))) return inboxFail('not_found')
+    done()
+    return { ok: true as const }
+  })
+
+  // Nur zeigen, nie öffnen: Programme werden nie gestartet, auch nicht über das System.
+  inboxHandle('inbox:entry:reveal', async (s, args) => {
+    const r = parseEntryRef(args)
+    if (!r.ok) return inboxFail('bad_input')
+    const file = await inboxEntryFile(s, r.value.inboxId, r.value.entryId)
+    if (!file) return inboxFail('missing')
+    shell.showItemInFolder(file)
+    return { ok: true as const }
+  })
+
+  inboxHandle('inbox:entry:saveAs', async (s, args) => {
+    const r = parseEntryRef(args)
+    if (!r.ok) return inboxFail('bad_input')
+    const file = await inboxEntryFile(s, r.value.inboxId, r.value.entryId)
+    const entry = s.getEntry(r.value.inboxId, r.value.entryId)
+    if (!file || !entry) return inboxFail('missing')
+    const opts = { defaultPath: join(app.getPath('downloads'), entry.diskName) }
+    const win = mainWin && !mainWin.isDestroyed() ? mainWin : null
+    const pick = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
+    if (pick.canceled || !pick.filePath) return inboxFail('cancelled')
+    const norm = (p: string): string => (isWindows ? p.toLowerCase() : p)
+    if (norm(resolve(pick.filePath)) !== norm(resolve(file))) {
+      await fsp.copyFile(file, pick.filePath)
+      // Die Kopie bleibt als aus dem Internet stammend gekennzeichnet (NTFS-Strom geht beim Kopieren verloren).
+      if (isWindows) {
+        await fsp.writeFile(`${pick.filePath}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3').catch(() => undefined)
+      }
+    }
+    return { ok: true as const, path: pick.filePath }
+  })
+
+  // „Löschen“: der Eintrag verschwindet; die Datei nur auf ausdrücklichen Wunsch, und dann in den Papierkorb.
+  inboxHandle('inbox:entry:delete', async (s, args) => {
+    const r = parseEntryDelete(args)
+    if (!r.ok) return inboxFail('bad_input')
+    const { inboxId, entryId, removeFile } = r.value
+    if (!s.getEntry(inboxId, entryId)) return inboxFail('not_found')
+    if (removeFile) {
+      const file = await inboxEntryFile(s, inboxId, entryId)
+      if (file) {
+        try {
+          await shell.trashItem(file)
+        } catch {
+          return inboxFail('trash')
+        }
+      }
+    }
+    await s.deleteEntry(inboxId, entryId, { removeFile: false })
+    done()
+    return { ok: true as const }
+  })
+
+  // Zielordner wählen; der Pfad kommt nur aus dem System-Dialog, nie vom Renderer.
+  inboxHandle('inbox:pickDir', async () => {
+    const win = mainWin && !mainWin.isDestroyed() ? mainWin : null
+    const opts = { properties: ['openDirectory' as const, 'createDirectory' as const] }
+    const pick = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+    const dir = pick.filePaths[0]
+    if (pick.canceled || !dir || !isAbsolute(dir)) return inboxFail('cancelled')
+    await config.patch({ inbox: { ...config.get().inbox, dir } })
+    inboxChangedThrottle?.trigger()
+    return { ok: true as const, dir }
+  })
+
+  // Hinweis (Block H2) bestätigt: erst danach legt `inbox:create` etwas an. Braucht die Ablage nicht.
+  ipcMain.handle('inbox:acceptNotice', async () => {
+    if (!inboxEnabled({ configEnabled: config.get().inbox.enabled })) return inboxFail('off')
+    try {
+      if (!inboxNoticeAccepted(config.get().inbox.noticeVersion)) {
+        await config.patch({ inbox: { ...config.get().inbox, noticeVersion: INBOX_NOTICE_VERSION } })
+      }
+      return { ok: true as const }
+    } catch (e) {
+      logError('inbox:acceptNotice', e)
+      return inboxFail('failed')
+    }
+  })
 }
 
 /** Token für den eigenen Tunnel: nur druckbare Zeichen ohne Leerraum, begrenzt. */
@@ -1388,6 +1773,8 @@ function registerIpc(): void {
   )
 
   ipcMain.handle('server:info', () => serverInfo())
+
+  registerInboxIpc()
 
   // ---- Links: Betriebsart, eigene Domain, Zustand ----
   ipcMain.handle('links:get', () => linksSnapshot())

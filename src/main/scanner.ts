@@ -10,7 +10,21 @@ import { isWindows } from './platform'
  * Malware inhaltlich statt nach Dateityp, damit harmlose Privatprojekte
  * (.exe u. Ä.) weiterhin geteilt werden können.
  */
-export type ScanResult = 'clean' | 'infected' | 'unavailable'
+export type ScanResult = 'clean' | 'infected' | 'unavailable' | 'timeout'
+
+/** Zeitlimit der Prüfung, wie bisher für alles ohne Größenangabe (5 Minuten). */
+export const SCAN_TIMEOUT_MIN_MS = 300_000
+/** Zusatzzeit je GiB (Defender liest große Dateien nicht schneller als etwa 12 MB/s im ungünstigen Fall). */
+export const SCAN_TIMEOUT_PER_GIB_MS = 90_000
+/** Obergrenze: länger wartet niemand auf eine einzelne Datei. */
+export const SCAN_TIMEOUT_MAX_MS = 60 * 60_000
+
+/** Zeitlimit für eine Datei dieser Größe: Untergrenze wie heute, wächst mit der Größe, nach oben gedeckelt. */
+export function scanTimeoutMs(sizeBytes: number): number {
+  const gib = Number.isFinite(sizeBytes) && sizeBytes > 0 ? sizeBytes / 1024 ** 3 : 0
+  const ms = SCAN_TIMEOUT_MIN_MS + Math.ceil(gib * SCAN_TIMEOUT_PER_GIB_MS)
+  return Math.min(SCAN_TIMEOUT_MAX_MS, Math.max(SCAN_TIMEOUT_MIN_MS, ms))
+}
 
 /** Kommando samt Deutung der Exit-Codes – je Scanner verschieden. */
 export interface ScanCommand {
@@ -112,8 +126,8 @@ export function findScanCommand(): ScanCommand | null {
 }
 
 /**
- * Datei scannen. "unavailable" (kein Scanner / Timeout / Fehler) lässt den
- * Upload bewusst durch (fail-open) – sonst wäre Teilen auf Systemen ohne
+ * Datei scannen. "unavailable" (kein Scanner / Fehler) und "timeout" (Zeitlimit
+ * überschritten) lassen den Upload bewusst durch (fail-open) – sonst wäre Teilen auf Systemen ohne
  * Scanner unmöglich; die Normalfälle (Windows Defender, ClamAV) sind abgedeckt.
  */
 export function scanFile(
@@ -134,7 +148,7 @@ export function scanFile(
 
     const timer = setTimeout(() => {
       child.kill()
-      resolve('unavailable')
+      resolve('timeout')
     }, timeoutMs)
 
     child.on('exit', (code) => {

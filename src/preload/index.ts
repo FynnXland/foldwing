@@ -100,6 +100,80 @@ export type UpdateStatus =
   | { state: 'error'; message: string }
   | { state: 'disabled' }
 
+// ---- Briefkasten (Empfangen) ----
+// Die Gestalt entspricht src/main/inbox-ipc.ts (EntryView, InboxView); hier doppelt
+// geführt, weil das Web-Projekt nichts aus src/main einbinden darf.
+
+export type InboxEntryState = 'receiving' | 'checking' | 'ready' | 'infected' | 'failed'
+
+export interface InboxEntry {
+  id: string
+  name: string
+  /** Name auf der Platte (kann „.eingang“ tragen). */
+  diskName: string
+  size: number
+  sha256: string
+  startedAt: number
+  receivedAt?: number
+  note?: string
+  state: InboxEntryState
+  scan: 'pending' | 'clean' | 'unscanned' | 'infected'
+  /** Programm: ausführbar, bekommt keinen „Öffnen“-Knopf. */
+  risky: boolean
+  /** Bytes angekommen (nur beim Empfang). */
+  received?: number
+  failReason?: string
+}
+
+export interface Inbox {
+  id: string
+  title: string
+  note: string
+  url: string
+  createdAt: number
+  /** null = läuft nicht ab. */
+  expiresAt: number | null
+  closedAt?: number
+  availability: 'open' | 'closed' | 'expired' | 'blocked'
+  limits: { maxTotalBytes: number; maxFileBytes: number; maxFiles: number }
+  usage: { usedBytes: number; fileCount: number; running: number }
+  entries: InboxEntry[]
+}
+
+/** Feste Fehlercodes; „off“ = der Briefkasten ist abgeschaltet, „notice“ = Hinweis noch nicht bestätigt. */
+export type InboxError =
+  | 'off'
+  | 'bad_input'
+  | 'not_found'
+  | 'notice'
+  | 'too_many'
+  | 'missing'
+  | 'cancelled'
+  | 'trash'
+  | 'failed'
+
+export type InboxFail = { ok: false; error: InboxError }
+
+export interface InboxList {
+  ok: true
+  /** Hinweis zum Empfangen bestätigt? Ohne legt `inboxCreate` nichts an. */
+  noticeAccepted: boolean
+  /** Hinweis vor der Relay-Anmeldung bestätigt? Ohne geht der Link nicht ins Internet. */
+  relayAccepted: boolean
+  /** Zielordner der Eingänge. */
+  dir: string
+  defaults: { ttlHours: number; maxGiB: number; notify: boolean }
+  inboxes: Inbox[]
+}
+
+/** Was `inbox:received` meldet: nach fünf Sekunden gebündelt je Briefkasten. */
+export interface InboxReceived {
+  inboxId: string
+  title: string
+  received: number
+  infected: number
+}
+
 /**
  * Sichere Brücke Renderer <-> Main. Der Renderer kennt keinen fs-/http-Zugriff;
  * Uploads werden gestreamt (begin/chunk/end) an den Main-Prozess übergeben, der
@@ -314,6 +388,52 @@ const api = {
     ipcRenderer.on('shares:urls', listener)
     return () => {
       ipcRenderer.removeListener('shares:urls', listener)
+    }
+  },
+
+  // ---- Briefkasten (Empfangen) ----
+  // Ablauf (ttlMs) nur 24 h, 7 Tage, 30 Tage (in ms) oder null („bis ich schließe“);
+  // Größe (maxGiB) ganze Zahl 1 bis 100 (gerechnet in GiB). Pfade gibt der Renderer nie an.
+  inboxList: () => ipcRenderer.invoke('inbox:list') as Promise<InboxList | InboxFail>,
+  inboxCreate: (a: { title?: string; note?: string; ttlMs?: number | null; maxGiB?: number }) =>
+    ipcRenderer.invoke('inbox:create', a) as Promise<{ ok: true; inbox: Inbox } | InboxFail>,
+  inboxUpdate: (a: { id: string; title?: string; note?: string; ttlMs?: number | null; maxGiB?: number }) =>
+    ipcRenderer.invoke('inbox:update', a) as Promise<{ ok: true; inbox: Inbox } | InboxFail>,
+  inboxClose: (id: string) =>
+    ipcRenderer.invoke('inbox:close', { id }) as Promise<{ ok: true; inbox: Inbox } | InboxFail>,
+  /** Neuer Link (neue ID, wieder offen); kann bis zu 30 s dauern. */
+  inboxRenew: (id: string, ttlMs?: number | null) =>
+    ipcRenderer.invoke('inbox:renew', { id, ttlMs }) as Promise<{ ok: true; inbox: Inbox } | InboxFail>,
+  /** Entfernt den Briefkasten; schon abgelegte Dateien bleiben im Ordner. */
+  inboxDelete: (id: string) => ipcRenderer.invoke('inbox:delete', { id }) as Promise<{ ok: true } | InboxFail>,
+  inboxEntryReveal: (inboxId: string, entryId: string) =>
+    ipcRenderer.invoke('inbox:entry:reveal', { inboxId, entryId }) as Promise<{ ok: true } | InboxFail>,
+  inboxEntrySaveAs: (inboxId: string, entryId: string) =>
+    ipcRenderer.invoke('inbox:entry:saveAs', { inboxId, entryId }) as Promise<
+      { ok: true; path: string } | InboxFail
+    >,
+  /** Eintrag entfernen; die Datei nur mit `removeFile: true` (dann in den Papierkorb). */
+  inboxEntryDelete: (inboxId: string, entryId: string, removeFile = false) =>
+    ipcRenderer.invoke('inbox:entry:delete', { inboxId, entryId, removeFile }) as Promise<
+      { ok: true } | InboxFail
+    >,
+  inboxPickDir: () => ipcRenderer.invoke('inbox:pickDir') as Promise<{ ok: true; dir: string } | InboxFail>,
+  /** Hinweis zum Empfangen bestätigen („Okay“). */
+  inboxAcceptNotice: () => ipcRenderer.invoke('inbox:acceptNotice') as Promise<{ ok: true } | InboxFail>,
+  /** Etwas hat sich geändert (höchstens einmal je Sekunde): Liste neu holen. */
+  onInboxChanged: (cb: () => void) => {
+    const listener = (): void => cb()
+    ipcRenderer.on('inbox:changed', listener)
+    return () => {
+      ipcRenderer.removeListener('inbox:changed', listener)
+    }
+  },
+  /** Dateien sind angekommen (gebündelt über fünf Sekunden). */
+  onInboxReceived: (cb: (r: InboxReceived) => void) => {
+    const listener = (_e: IpcRendererEvent, r: InboxReceived): void => cb(r)
+    ipcRenderer.on('inbox:received', listener)
+    return () => {
+      ipcRenderer.removeListener('inbox:received', listener)
     }
   },
 

@@ -1,5 +1,6 @@
 import { promises as fsp } from 'fs'
 import { join } from 'path'
+import { INBOX_DEFAULTS, INBOX_LIMITS } from './inbox-policy'
 
 /** Wie Links entstehen: über den Relay oder über die eigene Domain. */
 export type LinkMode = 'relay' | 'domain'
@@ -51,12 +52,29 @@ export interface AppConfig {
   scanUploads: boolean
   /** Screenshot-Aufnahme (systemweiter Hotkey). */
   capture: CaptureConfig
+  inbox: InboxConfig
   /**
    * Robuste Kopie der Oberflächen-Einstellungen. Diese liegen zwar im localStorage
    * des Renderers, der aber bei einem harten Absturz/Kill verloren gehen kann –
    * daher hier gespiegelt und beim Start wiederhergestellt, falls localStorage leer.
    */
   ui: UiConfig
+}
+
+/** Einstellungen des Briefkastens („Empfangen“). */
+export interface InboxConfig {
+  /** Notschalter: aus = kein Briefkasten, alle Pfade 404, `inbox:*` antwortet „aus“. */
+  enabled: boolean
+  /** Zielordner der empfangenen Dateien; leer = Standard (Downloads/Foldwing, im Main aufgelöst). */
+  dir: string
+  /** Standard-Ablauf neuer Briefkästen in Stunden (24, 168 oder 720; „ohne Ablauf“ nie voreingestellt). */
+  defaultTtlHours: number
+  /** Standard-Gesamtgröße neuer Briefkästen in Bytes (ganze GiB, 1 bis 100). */
+  defaultMaxBytes: number
+  /** Benachrichtigung, wenn Dateien ankommen. */
+  notify: boolean
+  /** Version des Hinweises zum Empfangen, die die Person bestätigt hat (0 = keine). */
+  noticeVersion: number
 }
 
 export interface UiConfig {
@@ -101,8 +119,21 @@ export const DEFAULTS: AppConfig = {
     magnifier: true,
     alwaysSave: false
   },
+  inbox: {
+    enabled: true,
+    dir: '',
+    defaultTtlHours: INBOX_DEFAULTS.ttlMs / 3_600_000,
+    defaultMaxBytes: INBOX_DEFAULTS.maxTotalBytes,
+    notify: true,
+    noticeVersion: 0
+  },
   ui: { theme: 'light', previews: true, bannerDismissed: false }
 }
+
+/** Erlaubte Standard-Abläufe (Stunden) für neue Briefkästen. */
+export const INBOX_TTL_HOURS_CHOICES: readonly number[] = [24, 168, 720]
+
+const GIB = 1024 ** 3
 
 /**
  * Abgeschaffte Schlüssel. Die Migration übernimmt nur bekannte Schlüssel, alles hier
@@ -137,6 +168,16 @@ const str = (v: unknown, d: string): string => (typeof v === 'string' ? v : d)
 const bool = (v: unknown, d: boolean): boolean => (typeof v === 'boolean' ? v : d)
 const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d)
 
+function nonNegInt(v: unknown): number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 ? v : 0
+}
+
+/** Gesamtgröße in Bytes: ganze GiB zwischen Mindest- und Höchstwert, sonst der Standard. */
+function cleanMaxBytes(v: unknown, d: number): number {
+  if (typeof v !== 'number' || !Number.isInteger(v) || v % GIB !== 0) return d
+  return v >= INBOX_LIMITS.minTotalBytes && v <= INBOX_LIMITS.maxTotalBytes ? v : d
+}
+
 /** Betriebsart einer Config aus der Zeit vor 1.4.0 ableiten. */
 function legacyLinkMode(p: Obj): LinkMode {
   // Team-Mitglieder liefen über eine Subdomain des Teams – die gibt es nicht mehr.
@@ -160,6 +201,7 @@ export function migrateConfig(parsed: unknown): { config: AppConfig; changed: bo
   const u = isObj(p['updates']) ? p['updates'] : {}
   const c = isObj(p['capture']) ? p['capture'] : {}
   const ui = isObj(p['ui']) ? p['ui'] : {}
+  const ib = isObj(p['inbox']) ? p['inbox'] : {}
   const D = DEFAULTS
 
   let linkMode: LinkMode
@@ -217,6 +259,16 @@ export function migrateConfig(parsed: unknown): { config: AppConfig; changed: bo
       editorPath: str(c['editorPath'], D.capture.editorPath),
       magnifier: bool(c['magnifier'], D.capture.magnifier),
       alwaysSave: bool(c['alwaysSave'], D.capture.alwaysSave)
+    },
+    inbox: {
+      enabled: bool(ib['enabled'], D.inbox.enabled),
+      dir: str(ib['dir'], D.inbox.dir),
+      defaultTtlHours: INBOX_TTL_HOURS_CHOICES.includes(ib['defaultTtlHours'] as number)
+        ? (ib['defaultTtlHours'] as number)
+        : D.inbox.defaultTtlHours,
+      defaultMaxBytes: cleanMaxBytes(ib['defaultMaxBytes'], D.inbox.defaultMaxBytes),
+      notify: bool(ib['notify'], D.inbox.notify),
+      noticeVersion: nonNegInt(ib['noticeVersion'])
     },
     ui: {
       theme: ui['theme'] === 'dark' ? 'dark' : 'light',
