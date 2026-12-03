@@ -4,6 +4,25 @@ Was sich für Nutzer von Foldwing (bis 1.3.0 FlowShare) geändert hat, neueste z
 
 Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [1.5.0] - 2026-12-03
+
+**Neu: der Briefkasten. Andere können dir über einen Link Dateien schicken, die direkt auf deinem PC landen.**
+
+### Neu
+
+- Briefkasten im neuen Bereich „Empfangen“: Du legst einen Link an, wer ihn hat, wirft Dateien ein. Sie landen geprüft in `Downloads\Foldwing`, auch sehr große Dateien kommen in Teilen und bit-genau an. Ablauf, Größengrenze, Schließen und neuer Link sind wählbar.
+- 3D-Vorschau auf den Freigabe-Seiten: Modelle (z. B. glTF, STL, OBJ) und CAD-Dateien (STEP, IGES) lassen sich im Browser drehen.
+- Neue Kopfzeile und aufgefrischte Oberfläche, überarbeitete Freigabe-Seiten.
+
+### Geändert
+
+- Foldwing verbindet sich beim Start schneller.
+- Der Hinweis zu foldwing.online hat einen neuen Text und erscheint deshalb einmal neu.
+
+### Entfernt
+
+- Die Betriebsart „Nur im eigenen Netzwerk“. Wer sie benutzt hat, teilt jetzt über foldwing.online, sobald du den Hinweis bestätigst. Alte Links aus dem eigenen Netzwerk gehen nicht mehr. Eine eigene Domain bleibt unter „Erweitert“ möglich.
+
 ## [1.4.3] - 2026-11-09
 
 **Die Excel-Vorschau liest Tabellen jetzt mit einer aktuellen Fassung der Bibliothek SheetJS.**
