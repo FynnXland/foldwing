@@ -161,12 +161,12 @@ test('ConfigStore: migriert die Datei beim Laden und schreibt sie bereinigt zurÃ
 
 const RELAY_ID = { deviceId: 'Ab3dEf7h', secretEnc: 'safe:xyz' }
 
-test('Hinweis-Version: altes noticeAccepted wird zu Version 1 und bleibt bestÃ¤tigt', () => {
+test('Hinweis-Version: altes noticeAccepted wird zu Version 1, mit 1.5 fragt die App neu', () => {
   const accepted = migrateConfig({ configVersion: 3, linkMode: 'relay', relay: { ...RELAY_ID, noticeAccepted: true } })
   assert.equal(accepted.changed, true)
   assert.equal(accepted.config.relay.noticeVersion, 1)
   assert.ok(!('noticeAccepted' in accepted.config.relay))
-  assert.equal(relayNoticeAccepted(accepted.config.relay.noticeVersion), true, 'gleicher Hinweis, keine neue Frage')
+  assert.equal(relayNoticeAccepted(accepted.config.relay.noticeVersion), false, 'neuer Text mit Version 2')
 
   const open = migrateConfig({ configVersion: 3, relay: { ...RELAY_ID, noticeAccepted: false } })
   assert.equal(open.config.relay.noticeVersion, 0)

@@ -151,10 +151,10 @@ export type LinkMode = 'relay' | 'domain'
 /**
  * Aktuelle Version des Hinweises vor der Anmeldung beim Relay (RelayNotice.tsx).
  * Ändert sich, was der Hinweis zusagt, wird sie erhöht – dann fragt die App jeden
- * einmal neu. 1: der Hinweis aus 1.4 (das alte Häkchen `noticeAccepted`). Nur
+ * einmal neu. 1: der Hinweis aus 1.4 (altes Häkchen), 2: neuer Text mit 1.5. Nur
  * erhöhen, wenn sich die Zusage wirklich ändert, nicht für Umformulierungen.
  */
-export const RELAY_NOTICE_VERSION = 1
+export const RELAY_NOTICE_VERSION = 2
 
 /** Gilt der Hinweis als bestätigt? Nur, wenn die gespeicherte Version aktuell ist. */
 export function relayNoticeAccepted(noticeVersion: number): boolean {

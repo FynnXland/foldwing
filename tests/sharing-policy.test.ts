@@ -371,7 +371,7 @@ test('describeLinkStatus: eigene Domain', () => {
 // ---- Hinweis vor der Relay-Anmeldung und Tunnel-Wahl -----------------------------------
 
 test('relayNoticeAccepted: nur die aktuelle oder eine neuere Version zählt', () => {
-  assert.equal(RELAY_NOTICE_VERSION, 1)
+  assert.equal(RELAY_NOTICE_VERSION, 2)
   assert.equal(relayNoticeAccepted(0), false)
   assert.equal(relayNoticeAccepted(RELAY_NOTICE_VERSION - 1), false)
   assert.equal(relayNoticeAccepted(RELAY_NOTICE_VERSION), true)

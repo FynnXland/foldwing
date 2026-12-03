@@ -255,7 +255,7 @@ on first use and stored in the configuration; the secret is encrypted with `safe
 (`encodeSecret()`), or base64 with a `b64:` marker where no keyring is available. The app
 registers only after the note (`RelayNotice.tsx`) has been confirmed in its current version:
 `relay.noticeVersion` must be at least `RELAY_NOTICE_VERSION` (`sharing-policy.ts`, currently
-1), and `chooseTunnel()` returns no tunnel for relay mode otherwise, so nothing becomes
+2), and `chooseTunnel()` returns no tunnel for relay mode otherwise, so nothing becomes
 reachable from the internet without the *Okay*. Raising the constant asks everyone once more.
 Configurations from before the version field carry a boolean `noticeAccepted`, which migrates to
 version 1 and therefore counts as unconfirmed; a configuration that used the removed `lan` mode
