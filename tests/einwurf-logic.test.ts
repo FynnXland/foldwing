@@ -158,9 +158,9 @@ const GiB = 1024 ** 3
 const MiB = 1024 ** 2
 
 test('Füllstandszeile: gleiche Zeichen wie der Balken der App-Karte', () => {
-  assert.equal(usageText(4.5 * MiB, 100 * GiB, 3), '4,5 MB von 100,0 GB belegt · 3 Dateien')
-  assert.equal(usageText(0, 100 * GiB, 0), '0 B von 100,0 GB belegt · 0 Dateien')
-  assert.equal(usageText(1, 1024, 1), '1 B von 1,0 KB belegt · 1 Datei')
+  assert.equal(usageText(4.5 * MiB, 100 * GiB, 3), '4,5 MB von 100,0 GB belegt · 3 Dateien')
+  assert.equal(usageText(0, 100 * GiB, 0), '0 B von 100,0 GB belegt · 0 Dateien')
+  assert.equal(usageText(1, 1024, 1), '1 B von 1,0 KB belegt · 1 Datei')
   // Die App zeigt `formatBytes(used) von formatBytes(max) belegt · n Dateien` (InboxCard.tsx).
   for (const [used, max] of [[0, GiB], [12_345, GiB], [3 * MiB + 17, 100 * GiB], [999, 1024 ** 4]]) {
     assert.equal(usageText(used, max, 2), `${appFormatBytes(used)} von ${appFormatBytes(max)} belegt · 2 Dateien`)
@@ -184,12 +184,12 @@ test('Vorab-Prüfung: gegen den Platz für alle Dateien zusammen, nicht nur je D
 })
 
 test('Ablehnungstexte: voll, passt nicht mehr rein, kein „Pro Datei“ als Vorab-Hinweis', () => {
-  assert.equal(rejectText('no_space', { freeBytes: 1.5 * GiB }), 'Passt nicht mehr rein. Im Briefkasten ist noch 1,5 GB frei.')
+  assert.equal(rejectText('no_space', { freeBytes: 1.5 * GiB }), 'Passt nicht mehr rein. Im Briefkasten ist noch 1,5 GB frei.')
   assert.equal(rejectText('no_space', { freeBytes: 0 }), 'Der Briefkasten ist voll.')
   assert.equal(rejectText('no_space'), 'Der Briefkasten ist voll.')
   assert.equal(rejectText('too_many_files'), 'Der Briefkasten ist voll.')
-  assert.equal(itemView({ kind: 'rejected', code: 'no_space', ctx: { freeBytes: MiB } }).text, 'Passt nicht mehr rein. Im Briefkasten ist noch 1,0 MB frei.')
-  assert.equal(leftText(2 * GiB, 4), 'Du kannst mehrere auf einmal schicken. Noch 2,0 GB frei.')
+  assert.equal(itemView({ kind: 'rejected', code: 'no_space', ctx: { freeBytes: MiB } }).text, 'Passt nicht mehr rein. Im Briefkasten ist noch 1,0 MB frei.')
+  assert.equal(leftText(2 * GiB, 4), 'Du kannst mehrere auf einmal schicken. Noch 2,0 GB frei.')
   assert.equal(leftText(0, 4), 'Der Briefkasten ist voll.')
   assert.equal(leftText(GiB, 0), 'Der Briefkasten ist voll.')
 })
