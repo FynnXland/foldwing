@@ -144,6 +144,14 @@ export interface InboxInfo {
   freeBytes: number
   filesLeft: number
   chunkMax: number
+  /**
+   * Füllstand für den Balken im Einwurf. Optional und ohne neue Protokollversion: eine
+   * ältere App kennt die Felder nicht, ein älteres Skript ignoriert sie. Nur Summen,
+   * keine Dateinamen, keine Größen einzelner Dateien, keine Zeitpunkte.
+   */
+  usedBytes?: number
+  maxTotalBytes?: number
+  fileCount?: number
 }
 
 /** Längen aus dem Plan; die Auskunft darf großzügig mehr UTF-16-Einheiten haben (Emojis zählen doppelt). */
@@ -189,6 +197,12 @@ export function parseInboxInfo(raw: unknown): InboxInfo | null {
     chunkMax: Math.min(o.chunkMax, CHUNK_MAX)
   }
   if (reason !== undefined) info.reason = reason
+  // Alles oder nichts: ein halber Füllstand ergäbe einen falschen Balken.
+  if (isCount(o.usedBytes) && isCount(o.maxTotalBytes) && isCount(o.fileCount) && o.maxTotalBytes > 0) {
+    info.usedBytes = o.usedBytes
+    info.maxTotalBytes = o.maxTotalBytes
+    info.fileCount = o.fileCount
+  }
   return info
 }
 

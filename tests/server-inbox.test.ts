@@ -221,6 +221,27 @@ for (const fam of FAMILIES) {
       assert.equal(j.open, true)
       assert.equal(j.title, 'Urlaubsfotos')
       assert.equal(j.filesLeft, 99)
+      // Füllstand für den Balken des Absenders: dieselben Zahlen wie die App-Karte (usage()).
+      assert.equal(j.usedBytes, data.length)
+      assert.equal(j.fileCount, 1)
+      assert.equal(j.maxTotalBytes, e.store.getInbox(e.inboxId)!.limits.maxTotalBytes)
+    })
+  })
+
+  test(`${fam.name}: Auskunft nennt Summen, aber keine Dateinamen, Einzelgrößen oder Zeitpunkte`, async () => {
+    await withEnv(async (e) => {
+      const base = fam.base(e)
+      const data = randomBytes(1234)
+      const name = 'Geheimer-Vertrag-Mueller-2026.pdf'
+      const o = await open(e, base, name, data.length, { note: 'Notiz-Zebra' })
+      const { u } = o.json() as { u: string }
+      assert.equal((await sendChunk(e, base, u, 0, data)).status, 200)
+      assert.equal((await done(e, base, u, data)).status, 200)
+      const raw = (await request(e.port, `${base}/e`)).text
+      assert.doesNotMatch(raw, /Geheimer|Vertrag|Mueller|Zebra|\.pdf/)
+      assert.deepEqual(Object.keys(JSON.parse(raw)).sort(), [
+        'app', 'chunkMax', 'fileCount', 'filesLeft', 'freeBytes', 'kind', 'maxFileBytes', 'maxTotalBytes', 'open', 'title', 'usedBytes', 'v'
+      ])
     })
   })
 }

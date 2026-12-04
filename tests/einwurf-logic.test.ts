@@ -9,6 +9,10 @@ import {
   einwurfPaths,
   formatBytes,
   itemView,
+  leftText,
+  precheckCode,
+  usagePercent,
+  usageText,
   parseEinwurfHash,
   progressPercent,
   rejectText,
@@ -16,6 +20,7 @@ import {
   waitText,
   type ItemState
 } from '../src/einwurf/logic'
+import { formatBytes as appFormatBytes } from '../src/renderer/src/lib/format'
 import { directInboxLinks, relayInboxLinks } from '../src/main/links'
 
 const ROOT = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trim()
@@ -147,4 +152,53 @@ test('EINWURF_CSP: Sandbox ohne Herkunft, kein unsafe, kein Worker, kein blob:',
   assert.doesNotMatch(EINWURF_CSP, /allow-same-origin|allow-top-navigation|allow-popups|allow-forms|allow-modals/)
   assert.doesNotMatch(EINWURF_CSP, /unsafe-|wasm|worker-src|blob:/)
   assert.match(EINWURF_CSP, /connect-src 'self' https:\/\/\*\.trycloudflare\.com;/)
+})
+
+const GiB = 1024 ** 3
+const MiB = 1024 ** 2
+
+test('Füllstandszeile: gleiche Zeichen wie der Balken der App-Karte', () => {
+  assert.equal(usageText(4.5 * MiB, 100 * GiB, 3), '4,5 MB von 100,0 GB belegt · 3 Dateien')
+  assert.equal(usageText(0, 100 * GiB, 0), '0 B von 100,0 GB belegt · 0 Dateien')
+  assert.equal(usageText(1, 1024, 1), '1 B von 1,0 KB belegt · 1 Datei')
+  // Die App zeigt `formatBytes(used) von formatBytes(max) belegt · n Dateien` (InboxCard.tsx).
+  for (const [used, max] of [[0, GiB], [12_345, GiB], [3 * MiB + 17, 100 * GiB], [999, 1024 ** 4]]) {
+    assert.equal(usageText(used, max, 2), `${appFormatBytes(used)} von ${appFormatBytes(max)} belegt · 2 Dateien`)
+  }
+  assert.equal(usagePercent(25, 100), 25)
+  assert.equal(usagePercent(5, 0), 0)
+  assert.equal(usagePercent(500, 100), 100)
+})
+
+test('Vorab-Prüfung: gegen den Platz für alle Dateien zusammen, nicht nur je Datei', () => {
+  const room = { maxFileBytes: 100 * GiB, freeBytes: 2 * GiB, filesLeft: 5 }
+  assert.equal(precheckCode(0, room), 'empty')
+  assert.equal(precheckCode(1 * GiB, room), null)
+  assert.equal(precheckCode(3 * GiB, room), 'no_space')
+  assert.equal(precheckCode(3 * GiB, null), null, 'ohne Auskunft entscheidet der Server')
+  assert.equal(precheckCode(10, { ...room, filesLeft: 0 }), 'too_many_files')
+  assert.equal(precheckCode(10, { ...room, freeBytes: 0 }), 'no_space')
+  // Ein engeres Limit je Datei greift nur, wenn es unter dem freien Platz liegt.
+  assert.equal(precheckCode(GiB, { maxFileBytes: GiB / 2, freeBytes: 2 * GiB, filesLeft: 5 }), 'too_large')
+  assert.equal(precheckCode(3 * GiB, { maxFileBytes: GiB / 2, freeBytes: 2 * GiB, filesLeft: 5 }), 'too_large')
+})
+
+test('Ablehnungstexte: voll, passt nicht mehr rein, kein „Pro Datei“ als Vorab-Hinweis', () => {
+  assert.equal(rejectText('no_space', { freeBytes: 1.5 * GiB }), 'Passt nicht mehr rein. Im Briefkasten ist noch 1,5 GB frei.')
+  assert.equal(rejectText('no_space', { freeBytes: 0 }), 'Der Briefkasten ist voll.')
+  assert.equal(rejectText('no_space'), 'Der Briefkasten ist voll.')
+  assert.equal(rejectText('too_many_files'), 'Der Briefkasten ist voll.')
+  assert.equal(itemView({ kind: 'rejected', code: 'no_space', ctx: { freeBytes: MiB } }).text, 'Passt nicht mehr rein. Im Briefkasten ist noch 1,0 MB frei.')
+  assert.equal(leftText(2 * GiB, 4), 'Du kannst mehrere auf einmal schicken. Noch 2,0 GB frei.')
+  assert.equal(leftText(0, 4), 'Der Briefkasten ist voll.')
+  assert.equal(leftText(GiB, 0), 'Der Briefkasten ist voll.')
+})
+
+test('Einwurf-Seite: keine eigene Überschrift, kein „Pro Datei“, Füllstand und Liste vorhanden', () => {
+  const html = readFileSync(join(ROOT, 'src', 'einwurf', 'einwurf.html'), 'utf8')
+  assert.doesNotMatch(html, /<h1|id="title"|id="limits"/)
+  assert.doesNotMatch(readFileSync(join(ROOT, 'src', 'einwurf', 'main.ts'), 'utf8'), /Pro Datei/)
+  assert.match(html, /<progress[^>]*id="fillbar"/)
+  assert.doesNotMatch(html, /style=/)
+  assert.match(html, /Von dir geschickt/)
 })

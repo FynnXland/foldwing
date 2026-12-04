@@ -2,7 +2,20 @@
 // hineinziehen und nacheinander in Teilen an den Briefkasten schicken. Der Ablauf selbst
 // steht in upload.ts, Pfade und Texte in logic.ts. Hier ist nur das DOM, und zwar nur über
 // `textContent` und Attribute: nie `innerHTML`, kein Skript, kein `blob:`, kein Worker.
-import { closedText, einwurfPaths, formatBytes, itemView, parseEinwurfHash, summaryText, type ItemState } from './logic'
+import {
+  closedText,
+  einwurfPaths,
+  formatBytes,
+  itemView,
+  leftText,
+  parseEinwurfHash,
+  precheckCode,
+  summaryText,
+  usagePercent,
+  usageText,
+  type ItemState,
+  type Room
+} from './logic'
 import { retryStep } from './protocol'
 import { FileJob, Session, type Outcome } from './upload'
 
@@ -10,14 +23,15 @@ const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) 
 
 const statusEl = $('status')
 const boxEl = $('box')
-const titleEl = $('title')
-const limitsEl = $('limits')
-const dropEl = $('drop')
+const fillEl = $('fill')
+const fillBarEl = $<HTMLProgressElement>('fillbar')
+const fillTextEl = $('filltext')
+const mineEl = $('mine')
+const dropHintEl = $('drophint')
 const pickEl = $('pick')
 const fileEl = $<HTMLInputElement>('file')
 const sumEl = $('sum')
 const listEl = $('list')
-const keepEl = $('keep')
 const againEl = $('again')
 
 function say(text: string): void {
@@ -55,15 +69,43 @@ function start(t: NonNullable<typeof target>): void {
 
   const items: Item[] = []
   let running = false
+  let landedSinceRefresh = false
   let paused = false
+  // Was noch hineinpasst. Kommt aus der Auskunft und wird nach jedem fertigen Upload
+  // lokal fortgeschrieben, damit nicht für jede Datei eine Anfrage (über den Relay) nötig ist.
+  let room: Room | null = null
+  let usage: { used: number; max: number; count: number } | null = null
 
   const sync = (): void => {
     for (const it of items) paint(it)
     sumEl.textContent = summaryText(items.map((i) => i.state))
+    mineEl.hidden = items.length === 0
+    boxEl.classList.toggle('box--has-files', items.length > 0)
+    pickEl.textContent = items.length > 0 ? 'Weitere Dateien' : 'Dateien auswählen'
+    dropHintEl.textContent = room ? leftText(room.freeBytes, room.filesLeft) : ''
+    fillEl.hidden = usage === null
+    if (usage) {
+      fillTextEl.textContent = usageText(usage.used, usage.max, usage.count)
+      fillBarEl.value = usagePercent(usage.used, usage.max)
+    }
+  }
+
+  function takeInfo(info: NonNullable<typeof session.info>): void {
+    room = { maxFileBytes: info.maxFileBytes, freeBytes: info.freeBytes, filesLeft: info.filesLeft }
+    usage =
+      info.usedBytes !== undefined && info.maxTotalBytes !== undefined && info.fileCount !== undefined
+        ? { used: info.usedBytes, max: info.maxTotalBytes, count: info.fileCount }
+        : null
+  }
+
+  /** Eine Datei ist angekommen: Zahlen weiterzählen, ohne neue Auskunft. */
+  function landed(size: number): void {
+    if (room) room = { ...room, freeBytes: Math.max(0, room.freeBytes - size), filesLeft: Math.max(0, room.filesLeft - 1) }
+    if (usage) usage = { ...usage, used: usage.used + size, count: usage.count + 1 }
   }
 
   function paint(it: Item): void {
-    const v = itemView(it.state, { maxFileBytes: session.info?.maxFileBytes })
+    const v = itemView(it.state)
     it.text.textContent = v.text
     it.el.className = `item item--${it.state.kind}`
     it.bar.hidden = v.percent === null
@@ -118,10 +160,8 @@ function start(t: NonNullable<typeof target>): void {
   }
 
   function precheck(it: Item): Outcome | null {
-    const info = session.info
-    if (it.file.size < 1) return { status: 'rejected', code: 'empty' }
-    if (info && it.file.size > info.maxFileBytes) return { status: 'rejected', code: 'too_large' }
-    return null
+    const code = precheckCode(it.file.size, room)
+    return code ? { status: 'rejected', code } : null
   }
 
   async function pump(): Promise<void> {
@@ -134,7 +174,10 @@ function start(t: NonNullable<typeof target>): void {
         const size = it.file.size
         const early = precheck(it)
         if (early) {
-          it.state = early.status === 'rejected' ? { kind: 'rejected', code: early.code } : { kind: 'cancelled' }
+          it.state =
+            early.status === 'rejected'
+              ? { kind: 'rejected', code: early.code, ctx: { maxFileBytes: room?.maxFileBytes, freeBytes: room?.freeBytes } }
+              : { kind: 'cancelled' }
           sync()
           continue
         }
@@ -162,8 +205,13 @@ function start(t: NonNullable<typeof target>): void {
         } catch {
           out = { status: 'rejected', code: 'internal' }
         }
-        if (out.status === 'done') it.state = { kind: 'done' }
-        else if (out.status === 'rejected') it.state = { kind: 'rejected', code: out.code }
+        if (out.status === 'done') {
+          it.state = { kind: 'done' }
+          landed(size)
+          landedSinceRefresh = true
+        } else if (out.status === 'rejected') {
+          it.state = { kind: 'rejected', code: out.code, ctx: { maxFileBytes: room?.maxFileBytes, freeBytes: room?.freeBytes } }
+        }
         else if (out.status === 'cancelled') it.state = { kind: 'cancelled' }
         else {
           it.state = { kind: 'stopped' }
@@ -171,9 +219,18 @@ function start(t: NonNullable<typeof target>): void {
         }
         sync()
       }
+      // Warteschlange leer: EINMAL die echten Zahlen holen (andere Absender könnten dazugekommen sein).
+      if (landedSinceRefresh && !paused) {
+        landedSinceRefresh = false
+        const r = await session.refresh()
+        if (r.kind === 'ok') takeInfo(r.info)
+        sync()
+      }
     } finally {
       running = false
     }
+    // Während der Auskunft kann etwas Neues in die Liste gekommen sein.
+    if (!paused && items.some((i) => i.state.kind === 'waiting')) void pump()
   }
 
   function take(files: FileList | File[] | null | undefined): void {
@@ -191,21 +248,20 @@ function start(t: NonNullable<typeof target>): void {
 
   let depth = 0
   const over = (on: boolean): void => {
-    dropEl.classList.toggle('drop--over', on)
+    boxEl.classList.toggle('box--over', on)
   }
-  // Ein Fehlwurf neben die Fläche soll nicht die ganze Seite durch die Datei ersetzen.
+  // Ziehen geht auf das ganze iframe; ein Fehlwurf soll nicht die Seite durch die Datei ersetzen.
   window.addEventListener('dragover', (e) => e.preventDefault())
-  window.addEventListener('drop', (e) => e.preventDefault())
-  dropEl.addEventListener('dragenter', (e) => {
+  window.addEventListener('dragenter', (e) => {
     e.preventDefault()
     depth++
     over(true)
   })
-  dropEl.addEventListener('dragleave', () => {
+  window.addEventListener('dragleave', () => {
     depth = Math.max(0, depth - 1)
     if (depth === 0) over(false)
   })
-  dropEl.addEventListener('drop', (e) => {
+  window.addEventListener('drop', (e) => {
     e.preventDefault()
     depth = 0
     over(false)
@@ -226,10 +282,9 @@ function start(t: NonNullable<typeof target>): void {
     const r = await session.refresh()
     if (r.kind === 'ok') {
       say('')
-      titleEl.textContent = r.info.title
-      limitsEl.textContent = `Pro Datei bis ${formatBytes(r.info.maxFileBytes)}.`
+      takeInfo(r.info)
       boxEl.hidden = false
-      keepEl.hidden = false
+      sync()
       return
     }
     if (r.kind === 'closed') return say(closedText(r.info.reason))

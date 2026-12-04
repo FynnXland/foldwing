@@ -1,5 +1,6 @@
 // Reine Logik des Einwurf-Skripts: Hash lesen, Pfade bauen, Texte, Größenformat.
 // Kein DOM, kein Node; main.ts und upload.ts bauen darauf auf, die Tests laufen in Node.
+import { formatBytesDe } from './bytes'
 import { isBase62, isInboxId, INBOX_ID_LENGTH, PROTOCOL_VERSION } from './protocol'
 
 /** Geräte-ID (8) + Briefkasten-ID (10): das Token `T` der Relay-Familie. */
@@ -66,6 +67,46 @@ export function formatBytes(n: number): string {
   return `${v.toFixed(digits).replace('.', ',')} ${units[i]}`
 }
 
+/** Füllstandszeile: „4,5 MB von 100,0 GB belegt · 3 Dateien“ (Format wie der Balken der App-Karte). */
+export function usageText(usedBytes: number, maxTotalBytes: number, fileCount: number): string {
+  const files = fileCount === 1 ? '1 Datei' : `${fileCount} Dateien`
+  return `${formatBytesDe(usedBytes)} von ${formatBytesDe(maxTotalBytes)} belegt · ${files}`
+}
+
+/** Anteil für den Balken, 0 bis 100. */
+export function usagePercent(usedBytes: number, maxTotalBytes: number): number {
+  if (maxTotalBytes <= 0) return 0
+  return Math.max(0, Math.min(100, Math.round((usedBytes / maxTotalBytes) * 100)))
+}
+
+/** Kleine Zeile unter dem Knopf. */
+export function leftText(freeBytes: number, filesLeft: number): string {
+  if (freeBytes <= 0 || filesLeft <= 0) return 'Der Briefkasten ist voll.'
+  return `Du kannst mehrere auf einmal schicken. Noch ${formatBytesDe(freeBytes)} frei.`
+}
+
+export interface Room {
+  maxFileBytes: number
+  freeBytes: number
+  filesLeft: number
+}
+
+/**
+ * Passt die Datei noch hinein? Die Grenze gilt für alle Dateien zusammen (`freeBytes`),
+ * nicht je Datei; `maxFileBytes` greift nur, wenn der Besitzer ein engeres Limit je Datei
+ * gesetzt hat. Das Skript prüft vorab, damit der Absender nicht erst hochlädt und dann
+ * abgewiesen wird; der Server entscheidet trotzdem noch einmal.
+ */
+export function precheckCode(size: number, room: Room | null): 'empty' | 'too_large' | 'no_space' | 'too_many_files' | null {
+  if (size < 1) return 'empty'
+  if (!room) return null
+  if (room.filesLeft <= 0) return 'too_many_files'
+  if (room.freeBytes <= 0) return 'no_space'
+  if (size > room.maxFileBytes && room.maxFileBytes < room.freeBytes) return 'too_large'
+  if (size > room.freeBytes) return 'no_space'
+  return null
+}
+
 /** Warum der Briefkasten gerade nichts annimmt (Feld `reason` der Auskunft). */
 export function closedText(reason: string | undefined): string {
   if (reason === 'expired') return 'Dieser Briefkasten ist abgelaufen.'
@@ -73,15 +114,17 @@ export function closedText(reason: string | undefined): string {
   return 'Dieser Briefkasten nimmt gerade nichts an.'
 }
 
-/** Was der Absender liest, wenn der Server eine Datei ablehnt. Nie ein Scan-Ergebnis. */
-export function rejectText(code: string, ctx: { maxFileBytes?: number } = {}): string {
+/** Was der Absender liest, wenn eine Datei abgelehnt wird. Nie ein Scan-Ergebnis. */
+export function rejectText(code: string, ctx: { maxFileBytes?: number; freeBytes?: number } = {}): string {
   switch (code) {
     case 'too_large':
-      return ctx.maxFileBytes ? `Die Datei ist zu groß (höchstens ${formatBytes(ctx.maxFileBytes)}).` : 'Die Datei ist zu groß.'
-    case 'too_many_files':
-      return 'In diesem Briefkasten ist kein Platz für weitere Dateien.'
+      return ctx.maxFileBytes ? `Die Datei ist zu groß. Höchstens ${formatBytes(ctx.maxFileBytes)} pro Datei.` : 'Die Datei ist zu groß.'
     case 'no_space':
-      return 'Hier ist gerade kein Platz mehr frei.'
+      return ctx.freeBytes && ctx.freeBytes > 0
+        ? `Passt nicht mehr rein. Im Briefkasten ist noch ${formatBytesDe(ctx.freeBytes)} frei.`
+        : 'Der Briefkasten ist voll.'
+    case 'too_many_files':
+      return 'Der Briefkasten ist voll.'
     case 'closed':
       return 'Dieser Briefkasten nimmt gerade nichts mehr an.'
     case 'expired':
@@ -122,7 +165,7 @@ export type ItemState =
   | { kind: 'lost'; delayMs: number }
   | { kind: 'checking' }
   | { kind: 'done' }
-  | { kind: 'rejected'; code: string }
+  | { kind: 'rejected'; code: string; ctx?: { maxFileBytes?: number; freeBytes?: number } }
   | { kind: 'stopped' }
   | { kind: 'cancelled' }
 
@@ -135,7 +178,7 @@ export interface ItemView {
 }
 
 /** Texte und Knöpfe je Zustand. Der Absender liest nie ein Scan-Ergebnis, nur „Angekommen“. */
-export function itemView(s: ItemState, ctx: { maxFileBytes?: number } = {}): ItemView {
+export function itemView(s: ItemState): ItemView {
   switch (s.kind) {
     case 'waiting':
       return { text: 'Wartet', percent: null, action: 'cancel' }
@@ -152,7 +195,7 @@ export function itemView(s: ItemState, ctx: { maxFileBytes?: number } = {}): Ite
     case 'done':
       return { text: 'Angekommen', percent: null, action: null }
     case 'rejected':
-      return { text: rejectText(s.code, ctx), percent: null, action: RETRYABLE.has(s.code) ? 'retry' : null }
+      return { text: rejectText(s.code, s.ctx), percent: null, action: RETRYABLE.has(s.code) ? 'retry' : null }
     case 'stopped':
       return { text: 'Die Verbindung blieb zu lange weg. Das Senden ist angehalten.', percent: null, action: 'resume' }
     case 'cancelled':

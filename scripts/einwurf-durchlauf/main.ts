@@ -4,7 +4,7 @@
 // scripts/einwurf-durchlauf.mjs (bündelt diese Datei und ruft Electron auf).
 //
 // Eigener Datenordner (Temp), Port 0: berührt weder %APPDATA%\foldwing noch Port 8787.
-import { app, BrowserWindow } from 'electron'
+import { app, BrowserWindow, nativeTheme } from 'electron'
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -15,6 +15,12 @@ import { InboxStore } from '../../src/main/inbox-store'
 import { InboxHttp } from '../../src/main/inbox-http'
 
 const OUT = process.env.EINWURF_OUT as string
+// Darstellung für Bilder: Thema (hell/dunkel), Fensterbreite, Szenario (leer = nur die Seite,
+// dateien = eine fertige und eine laufende Datei, sonst der volle Durchlauf mit Prüfungen).
+const THEME = process.env.EINWURF_THEME === 'light' || process.env.EINWURF_THEME === 'dark' ? process.env.EINWURF_THEME : null
+const WIDTH = Number(process.env.EINWURF_WIDTH) || 860
+const SZENARIO = process.env.EINWURF_SZENARIO ?? 'durchlauf'
+const NAME = process.env.EINWURF_NAME ?? 'einwurf'
 const ROOT = process.env.EINWURF_ROOT as string
 const MiB = 1024 * 1024
 const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex')
@@ -23,6 +29,7 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 const tmp = process.env.EINWURF_TMP ?? mkdtempSync(join(tmpdir(), 'foldwing-einwurf-run-'))
 app.setPath('userData', join(tmp, 'electron-userdata'))
 app.commandLine.appendSwitch('disable-gpu-shader-disk-cache')
+if (THEME) nativeTheme.themeSource = THEME
 
 const log: string[] = []
 const say = (s: string): void => {
@@ -80,7 +87,7 @@ async function run(): Promise<number> {
     const base = `http://127.0.0.1:${server.port}`
     say(`Server auf ${base}, Briefkasten ${box.id}`)
 
-    win = new BrowserWindow({ width: 860, height: 980, show: true, webPreferences: { sandbox: true, contextIsolation: true } })
+    win = new BrowserWindow({ width: WIDTH, height: 880, useContentSize: true, show: true, webPreferences: { sandbox: true, contextIsolation: true } })
     const consoleLines: string[] = []
     win.webContents.on('console-message', (...args: unknown[]) => {
       const e = args[0] as { level?: unknown; message?: string }
@@ -112,7 +119,7 @@ async function run(): Promise<number> {
     result.iframeUrl = frame().url.replace(/t=[A-Za-z0-9]+/, 't=<B>')
     await until('Einwurf bereit', async () => (await frame().executeJavaScript(`!document.getElementById('box').hidden`)) === true)
     result.imFrame = await frame().executeJavaScript(
-      `JSON.stringify({ origin: location.origin, secure: isSecureContext, subtle: typeof (crypto && crypto.subtle), title: document.getElementById('title').textContent, titelAlsText: document.getElementById('title').children.length === 0, limits: document.getElementById('limits').textContent })`
+      `JSON.stringify({ origin: location.origin, secure: isSecureContext, subtle: typeof (crypto && crypto.subtle), fuell: document.getElementById('filltext').textContent, ohneTitel: !document.getElementById('title'), ohnePerDatei: !/Pro Datei/.test(document.body.textContent), hoehe: innerHeight })`
     )
     say(`Im iframe: ${String(result.imFrame)}`)
     result.sandboxProbe = await frame().executeJavaScript(
@@ -143,6 +150,25 @@ async function run(): Promise<number> {
     const doc = (await dbg.sendCommand('DOM.getDocument', { depth: -1 }, sid)) as { root: Node }
     const input = findById(doc.root, 'file')
     if (!input) throw new Error('Dateiwahl im iframe nicht im DOM-Baum gefunden')
+    if (SZENARIO === 'leer') {
+      await sleep(300)
+      writeFileSync(join(OUT, `${NAME}.png`), (await win.webContents.capturePage()).toPNG())
+      dbg.detach()
+      return 0
+    }
+    if (SZENARIO === 'dateien') {
+      await dbg.sendCommand('DOM.setFileInputFiles', { nodeId: input.nodeId, files: [smallPath] }, sid)
+      await until('erste Datei angekommen', async () => (await frame().executeJavaScript(`document.getElementById('sum').textContent`)) === 'Angekommen. Danke dir!', 60_000)
+      // Zweite Datei gedrosselt, damit der Zwischenstand sichtbar bleibt.
+      await dbg.sendCommand('Network.enable', {}, sid)
+      await dbg.sendCommand('Network.emulateNetworkConditions', { offline: false, latency: 80, downloadThroughput: 400_000, uploadThroughput: 400_000 }, sid)
+      await dbg.sendCommand('DOM.setFileInputFiles', { nodeId: input.nodeId, files: [bigPath] }, sid)
+      await until('zweite Datei läuft', async () => /^[1-9]\d* %$/.test((await frame().executeJavaScript(`[...document.querySelectorAll('.item__text')].map(e => e.textContent)[1] || ''`)) as string), 60_000)
+      await sleep(200)
+      writeFileSync(join(OUT, `${NAME}.png`), (await win.webContents.capturePage()).toPNG())
+      dbg.detach()
+      return 0
+    }
     await dbg.sendCommand('DOM.setFileInputFiles', { nodeId: input.nodeId, files: [bigPath, smallPath] }, sid)
     say('Dateien in die Dateiwahl gelegt')
 
@@ -213,7 +239,7 @@ async function run(): Promise<number> {
     }
     result.ok = (result.fehler as string[]).length === 0
     mkdirSync(OUT, { recursive: true })
-    writeFileSync(join(OUT, 'ergebnis.json'), JSON.stringify(result, null, 2))
+    writeFileSync(join(OUT, SZENARIO === 'durchlauf' ? 'ergebnis.json' : `${NAME}-ergebnis.json`), JSON.stringify(result, null, 2))
     // Der Ordner gehört dem Starter (Electron hält Dateien im Datenordner noch offen).
     for (const d of ['in', 'shares', 'userData', 'Ziel']) rmSync(join(tmp, d), { recursive: true, force: true, maxRetries: 3 })
   }

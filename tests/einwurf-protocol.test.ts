@@ -287,3 +287,28 @@ test('Längen aus dem Bauplan: Titel 80, Hinweis 500, Dateiname 200, Notiz 300',
   assert.equal(MAX_FILENAME_CHARS, 200)
   assert.equal(MAX_UPLOAD_NOTE_CHARS, 300)
 })
+
+test('parseInboxInfo: Füllstand ist optional, wird übernommen und bei ungültigen Werten weggelassen', () => {
+  const plain = parseInboxInfo(info())!
+  assert.equal(plain.usedBytes, undefined)
+  assert.equal(plain.fileCount, undefined)
+  const full = parseInboxInfo(info({ usedBytes: 4_718_592, maxTotalBytes: 100 * 1024 ** 3, fileCount: 3 }))!
+  assert.equal(full.usedBytes, 4_718_592)
+  assert.equal(full.maxTotalBytes, 100 * 1024 ** 3)
+  assert.equal(full.fileCount, 3)
+  assert.equal(full.v, 1)
+  for (const bad of [
+    { usedBytes: -1, maxTotalBytes: 10, fileCount: 1 },
+    { usedBytes: 1.5, maxTotalBytes: 10, fileCount: 1 },
+    { usedBytes: '1', maxTotalBytes: 10, fileCount: 1 },
+    { usedBytes: 1, maxTotalBytes: 0, fileCount: 1 },
+    { usedBytes: 1, maxTotalBytes: 10 },
+    { usedBytes: 1, fileCount: 1 }
+  ]) {
+    const p = parseInboxInfo(info(bad))
+    assert.ok(p, 'Auskunft bleibt gültig')
+    assert.equal(p!.usedBytes, undefined)
+    assert.equal(p!.maxTotalBytes, undefined)
+    assert.equal(p!.fileCount, undefined)
+  }
+})

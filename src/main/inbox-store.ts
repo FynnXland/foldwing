@@ -676,7 +676,11 @@ export class InboxStore {
       maxFileBytes: b.limits.maxFileBytes,
       freeBytes: Math.floor(Math.min(quota, diskLeft)),
       filesLeft: Math.max(0, b.limits.maxFiles - u.fileCount),
-      chunkMax: CHUNK_MAX
+      chunkMax: CHUNK_MAX,
+      // Dieselben Zahlen wie der Balken der App-Karte (usage()); nur Summen.
+      usedBytes: u.usedBytes,
+      maxTotalBytes: b.limits.maxTotalBytes,
+      fileCount: u.fileCount
     }
     if (avail !== 'open') info.reason = avail
     return info

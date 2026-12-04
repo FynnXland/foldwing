@@ -349,12 +349,15 @@ const BASE_CSS = `
     margin: 0 0 6px; color: var(--text-primary); font-size: 15px; line-height: 1.55;
     white-space: pre-line; word-break: break-word; overflow-wrap: anywhere;
   }
+  /* Feste Höhe: die Seite hat kein Skript und kann das iframe nicht an den Inhalt anpassen.
+     Der Inhalt des iframes füllt sie (src/einwurf/einwurf.css). */
   .einwurf { margin-top: 16px; }
-  .einwurf__frame { display: block; width: 100%; height: min(72vh, 600px); min-height: 380px; border: none; background: var(--surface-card); }
+  .einwurf__frame { display: block; width: 100%; height: 340px; border: none; background: var(--surface-card); }
+  .inbox-notice { margin: 14px 0 0; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
 
   /* Kleine Bildschirme (Handy) */
   @media (max-width: 620px) {
-    .einwurf__frame { height: 70vh; }
+    .einwurf__frame { height: 420px; }
     .wrap { padding: 16px 16px 36px; }
     .card { border-radius: 12px; }
     .fname { font-size: 21px; }
@@ -645,14 +648,13 @@ export function inboxPage(inbox: { title: string; note: string }, links: InboxLi
     links,
     `<div class="head">
       <div>
-        <div class="eyebrow">Dateien einwerfen</div>
+        <div class="eyebrow">Briefkasten</div>
         <h1 class="fname">${title}</h1>
       </div>
     </div>
     ${note}
-    <div class="meta">${INBOX_OWNER_TEXT_NOTICE}</div>
-    <div class="hint">${ICON_ALERT}<span>${escapeHtml(notice)}</span></div>
     <div class="card einwurf"><iframe class="einwurf__frame" src="${escapeHtml(links.frameSrc())}" sandbox="allow-scripts" referrerpolicy="no-referrer" title="Dateien einwerfen"></iframe></div>
+    <p class="inbox-notice">${escapeHtml(notice)} ${INBOX_OWNER_TEXT_NOTICE}</p>
     ${inboxFooter(links)}`,
     NO_INDEX
   )

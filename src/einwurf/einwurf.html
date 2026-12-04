@@ -5,27 +5,31 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
-<title>Dateien einwerfen</title>
+<title>Briefkasten</title>
 <link rel="stylesheet" href="einwurf.css">
 </head>
 <body>
 <main class="wrap">
   <p class="status" id="status" role="status" aria-live="polite">Einen Moment …</p>
 
-  <section id="box" hidden>
-    <h2 class="title" id="title"></h2>
-    <p class="limits" id="limits"></p>
+  <section class="box" id="box" hidden>
+    <div class="fill" id="fill" hidden>
+      <progress class="fill__bar" id="fillbar" max="100" value="0" aria-label="Belegter Platz"></progress>
+      <p class="fill__text" id="filltext"></p>
+    </div>
 
     <div class="drop" id="drop">
       <p class="drop__text">Zieh Dateien hierher</p>
-      <p class="drop__or">oder</p>
       <button type="button" class="btn btn--primary" id="pick">Dateien auswählen</button>
+      <p class="drop__hint" id="drophint"></p>
       <input type="file" id="file" multiple hidden>
     </div>
 
-    <p class="sum" id="sum" role="status" aria-live="polite"></p>
-    <ul class="list" id="list"></ul>
-    <p class="keep" id="keep">Lass die Seite offen, bis alles angekommen ist.</p>
+    <div class="mine" id="mine" hidden>
+      <h2 class="mine__title">Von dir geschickt</h2>
+      <p class="sum" id="sum" role="status" aria-live="polite"></p>
+      <ul class="list" id="list"></ul>
+    </div>
   </section>
 
   <button type="button" class="btn" id="again" hidden>Jetzt versuchen</button>
