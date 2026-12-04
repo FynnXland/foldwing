@@ -241,11 +241,28 @@ export const TUNNEL_SOURCE = 'https://*.trycloudflare.com'
  * - Daten nur vom eigenen Server und vom Tunnel (Weiterleitung der Rohdaten).
  * - Als Unter-Frame nur das eigene occt.html (CAD-Umrechnung, siehe unten).
  */
-export const VIEWER_CSP =
-  "sandbox allow-scripts; default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; " +
-  "worker-src blob:; style-src 'self'; frame-src 'self'; " +
-  `connect-src 'self' blob: data: ${TUNNEL_SOURCE}; img-src 'self' blob: data: ${TUNNEL_SOURCE}; ` +
-  "base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+export function viewerCsp(origins: readonly string[] = []): string {
+  const own = ["'self'", ...origins].join(' ')
+  return (
+    "sandbox allow-scripts; default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; " +
+    "worker-src blob:; style-src 'self'; frame-src 'self'; " +
+    `connect-src ${own} blob: data: ${TUNNEL_SOURCE}; img-src ${own} blob: data: ${TUNNEL_SOURCE}; ` +
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+  )
+}
+
+export const VIEWER_CSP = viewerCsp()
+
+/**
+ * Adressen, unter denen der öffentliche Relay seine Seiten ausliefert. Sie stehen in
+ * worker/relay/public/_headers zusätzlich zu `'self'` in `connect-src`/`img-src`:
+ * WebKit (Safari, jeder Browser auf dem iPhone) lässt `'self'` in einem Dokument mit
+ * leerer Herkunft (Sandbox ohne allow-same-origin) auf nichts passen – Anfragen an
+ * foldwing.online selbst scheiterten dort mit „not in connect-src“. Chromium nimmt die
+ * Adresse des Dokuments. Ein Fork mit eigenem Relay trägt hier und in _headers seine
+ * Adressen ein.
+ */
+export const RELAY_PAGE_ORIGINS: readonly string[] = ['https://foldwing.online', 'https://share.fynn.land']
 
 /**
  * CSP von occt.html, dem versteckten Unter-Frame für STEP/IGES/BREP. OpenCascade
@@ -257,6 +274,11 @@ export const VIEWER_CSP =
  * passt auf kein `'self'`. Einbetten ist hier auch kein Risiko – das Dokument zeigt
  * nichts an, worauf man klicken könnte, und rechnet nur, was man ihm selbst schickt.
  */
-export const OCCT_FRAME_CSP =
-  "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; " +
-  "worker-src blob:; connect-src 'self'; base-uri 'none'; form-action 'none'"
+export function occtFrameCsp(origins: readonly string[] = []): string {
+  return (
+    "sandbox allow-scripts; default-src 'none'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; " +
+    `worker-src blob:; connect-src ${["'self'", ...origins].join(' ')}; base-uri 'none'; form-action 'none'`
+  )
+}
+
+export const OCCT_FRAME_CSP = occtFrameCsp()

@@ -6,7 +6,10 @@ import { join } from 'node:path'
 import {
   KNOWN_FORMATS,
   OCCT_FRAME_CSP,
+  RELAY_PAGE_ORIGINS,
   VIEWER_CSP,
+  occtFrameCsp,
+  viewerCsp,
   VIEWER_PAGE,
   isCompanionName,
   modelFormat,
@@ -141,12 +144,14 @@ test('VIEWER_CSP: Sandbox mit Skript, sonst eng, und gleich im Relay (_headers)'
   const block = /^\/_\/3d\/view\.html\n((?: {2}.+\n)+)/m.exec(headers)
   assert.ok(block, '_headers: Block für /_/3d/view.html fehlt')
   const csp = /^ {2}Content-Security-Policy: (.+)$/m.exec(block[1])
-  assert.equal(csp?.[1], VIEWER_CSP)
+  // Der Relay nennt seine Adressen zusätzlich zu 'self' (WebKit, siehe RELAY_PAGE_ORIGINS).
+  assert.equal(csp?.[1], viewerCsp(RELAY_PAGE_ORIGINS))
+  assert.match(csp?.[1] ?? '', /connect-src 'self' https:\/\/foldwing\.online https:\/\/share\.fynn\.land /)
   assert.match(headers, /^\/_\/3d\/\*\n(?: {2}.+\n)*? {2}Access-Control-Allow-Origin: \*$/m)
 
   // Unter-Frame für CAD: nur dort 'unsafe-eval', und es lädt nur eigene Dateien.
   const occt = /^\/_\/3d\/occt\.html\n {2}Content-Security-Policy: (.+)$/m.exec(headers)
-  assert.equal(occt?.[1], OCCT_FRAME_CSP)
+  assert.equal(occt?.[1], occtFrameCsp(RELAY_PAGE_ORIGINS))
   assert.match(OCCT_FRAME_CSP, /^sandbox allow-scripts;/)
   assert.match(OCCT_FRAME_CSP, /connect-src 'self';/)
   assert.doesNotMatch(OCCT_FRAME_CSP, /trycloudflare|allow-same-origin|img-src|frame-src/)

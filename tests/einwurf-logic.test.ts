@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { EINWURF_CSP } from '../src/einwurf/protocol'
+import { EINWURF_CSP, einwurfCsp } from '../src/einwurf/protocol'
+import { RELAY_PAGE_ORIGINS } from '../src/viewer/formats'
 import {
   closedText,
   einwurfPaths,
@@ -138,8 +139,11 @@ test('_headers: einwurf.html trägt EINWURF_CSP, /_/einwurf/* hat CORS und nosni
   const block = /^\/_\/einwurf\/einwurf\.html\n((?: {2}.+\n?)+)/m.exec(headers)
   assert.ok(block, '_headers: Block für /_/einwurf/einwurf.html fehlt')
   const csp = /^ {2}Content-Security-Policy: (.+)$/m.exec(block[1])
-  assert.equal(csp?.[1], EINWURF_CSP)
-  const all = /^\/_\/einwurf\/\*\n((?: {2}.+\n)+)/m.exec(headers)
+  // Der Relay nennt seine Adressen zusätzlich zu 'self': WebKit lässt 'self' in der
+  // Sandbox auf nichts passen, sonst scheitert die Auskunft /<T>/e auf dem iPhone.
+  assert.equal(csp?.[1], einwurfCsp(RELAY_PAGE_ORIGINS))
+  assert.match(csp?.[1] ?? '', /connect-src 'self' https:\/\/foldwing\.online https:\/\/share\.fynn\.land https:\/\/\*\.trycloudflare\.com;/)
+  const all =/^\/_\/einwurf\/\*\n((?: {2}.+\n)+)/m.exec(headers)
   assert.ok(all, '_headers: Block für /_/einwurf/* fehlt')
   assert.match(all[1], /Access-Control-Allow-Origin: \*/)
   assert.match(all[1], /Cross-Origin-Resource-Policy: cross-origin/)

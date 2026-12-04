@@ -277,5 +277,13 @@ export function isInboxErrorCode(x: unknown): x is InboxErrorCode {
  * Relays müssen sie wortgleich tragen, ein Test vergleicht beides. Kein WebAssembly,
  * kein Worker, kein `blob:`, kein `unsafe-*`.
  */
-export const EINWURF_CSP =
-  "sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://*.trycloudflare.com; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+export function einwurfCsp(origins: readonly string[] = []): string {
+  return `sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self'; connect-src ${["'self'", ...origins].join(' ')} https://*.trycloudflare.com; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`
+}
+
+/**
+ * Ohne zusätzliche Adressen (App). Der Relay trägt in `_headers` dazu seine eigenen
+ * Adressen ein (`RELAY_PAGE_ORIGINS` in src/viewer/formats.ts): WebKit lässt `'self'` in
+ * der Sandbox auf nichts passen, die Auskunft `/<T>/e` an foldwing.online wäre dort gesperrt.
+ */
+export const EINWURF_CSP = einwurfCsp()
