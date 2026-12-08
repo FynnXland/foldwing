@@ -4,6 +4,8 @@ import { formatBytes, formatRemaining, formatWhen } from '../lib/format'
 import { Icon } from './Icon'
 import { detectKind, KIND_ICON, KIND_LABEL } from './ShareCard'
 import { Confirm } from './Confirm'
+import { renewTtl } from '../lib/inbox-ttl'
+import { LinkField } from './LinkField'
 
 interface Props {
   inbox: Inbox
@@ -33,7 +35,7 @@ export function errorText(code: InboxError): string {
 function stateText(b: Inbox, now: number): string {
   switch (b.availability) {
     case 'open':
-      return b.expiresAt === null ? 'Offen, ohne Ablauf' : `Offen, noch ${formatRemaining(b.expiresAt - now)}`
+      return b.expiresAt === null ? 'Offen, bis du schließt' : `Offen, noch ${formatRemaining(b.expiresAt - now)}`
     case 'closed':
       return 'Geschlossen'
     case 'expired':
@@ -221,7 +223,6 @@ function EntryRow({
 
 /** Ein Briefkasten: Titel, Link, Füllstand, Eingänge, Schließen, Neuer Link, Löschen. */
 export function InboxCard({ inbox, now, relayAccepted, onShowRelayNotice, onChanged }: Props): JSX.Element {
-  const [copied, setCopied] = useState<'ok' | 'fail' | null>(null)
   const [busy, setBusy] = useState<'close' | 'renew' | 'delete' | null>(null)
   // Welche Aktion gerade auf „Ja“ wartet. Alle drei kosten den verschickten Link.
   const [asking, setAsking] = useState<'close' | 'renew' | 'delete' | null>(null)
@@ -235,13 +236,6 @@ export function InboxCard({ inbox, now, relayAccepted, onShowRelayNotice, onChan
   }, [asking])
   const [expanded, setExpanded] = useState(false)
   const [error, setError] = useState('')
-  const timers = useRef<number[]>([])
-  useEffect(
-    () => () => {
-      for (const t of timers.current) window.clearTimeout(t)
-    },
-    []
-  )
 
   const isOpen = inbox.availability === 'open'
   const { usedBytes, fileCount } = inbox.usage
@@ -252,16 +246,6 @@ export function InboxCard({ inbox, now, relayAccepted, onShowRelayNotice, onChan
     (a, b) => live(b) - live(a) || (b.receivedAt ?? b.startedAt) - (a.receivedAt ?? a.startedAt)
   )
   const shown = expanded ? entries : entries.slice(0, VISIBLE_ENTRIES)
-
-  const copy = async (): Promise<void> => {
-    try {
-      await navigator.clipboard.writeText(inbox.url)
-      setCopied('ok')
-    } catch {
-      setCopied('fail')
-    }
-    timers.current.push(window.setTimeout(() => setCopied(null), 1800))
-  }
 
   // renew und delete können bis zu 30 s dauern (laufende Teile geben ihre Sperre erst frei):
   // der Knopf zeigt „…“, der Rest der Oberfläche bleibt bedienbar.
@@ -316,7 +300,8 @@ export function InboxCard({ inbox, now, relayAccepted, onShowRelayNotice, onChan
 
   const actions = {
     close: () => window.foldwing.inboxClose(inbox.id),
-    renew: () => window.foldwing.inboxRenew(inbox.id),
+    // Der neue Link läuft so lange wie der alte bei der Anlage, nicht still 7 Tage.
+    renew: () => window.foldwing.inboxRenew(inbox.id, renewTtl(inbox)),
     delete: () => window.foldwing.inboxDelete(inbox.id)
   }
 
@@ -339,22 +324,7 @@ export function InboxCard({ inbox, now, relayAccepted, onShowRelayNotice, onChan
       </div>
 
       {isOpen ? (
-        <div className="linkfield">
-          <Icon name="link" size={16} />
-          <span className="linkfield__url" title={inbox.url}>
-            {inbox.url}
-          </span>
-          <button
-            className={`linkfield__btn ${copied === 'ok' ? 'linkfield__btn--copied' : ''}`}
-            onClick={() => void copy()}
-          >
-            <Icon name={copied === 'ok' ? 'check' : 'copy'} size={14} />
-            {copied === 'ok' ? 'Kopiert' : copied === 'fail' ? 'Nicht kopiert' : 'Link kopieren'}
-          </button>
-          <span className="sr-only" aria-live="polite">
-            {copied === 'ok' ? 'Link kopiert' : ''}
-          </span>
-        </div>
+        <LinkField url={inbox.url} />
       ) : (
         <p className="inbox-card__shut">
           {inbox.availability === 'blocked'
@@ -421,6 +391,13 @@ export function InboxCard({ inbox, now, relayAccepted, onShowRelayNotice, onChan
         </p>
       )}
 
+      {(busy === 'renew' || busy === 'delete') && arriving > 0 && (
+        <p className="inbox-card__wait" role="status">
+          Wartet, bis {arriving === 1 ? 'die Datei, die gerade ankommt,' : 'die Dateien, die gerade ankommen,'}{' '}
+          abgebrochen {arriving === 1 ? 'ist' : 'sind'}. Das kann bis zu 30 Sekunden dauern.
+        </p>
+      )}
+
       {asking ? (
         <Confirm
           label={QUESTIONS[asking].label}
@@ -447,7 +424,7 @@ export function InboxCard({ inbox, now, relayAccepted, onShowRelayNotice, onChan
             }}
               onClick={() => ask('close')}
             >
-              {busy === 'close' ? '…' : 'Schließen'}
+              {busy === 'close' ? 'Wird geschlossen …' : 'Schließen'}
             </button>
           )}
           <button
@@ -459,7 +436,7 @@ export function InboxCard({ inbox, now, relayAccepted, onShowRelayNotice, onChan
             }}
             onClick={() => ask('renew')}
           >
-            {busy === 'renew' ? '…' : 'Neuer Link'}
+            {busy === 'renew' ? 'Neuer Link kommt …' : 'Neuer Link'}
           </button>
           <span className="inbox-card__spacer" />
           <button
@@ -470,7 +447,7 @@ export function InboxCard({ inbox, now, relayAccepted, onShowRelayNotice, onChan
             }}
             onClick={() => ask('delete')}
           >
-            {busy === 'delete' ? '…' : 'Löschen'}
+            {busy === 'delete' ? 'Wird gelöscht …' : 'Löschen'}
           </button>
         </div>
       )}

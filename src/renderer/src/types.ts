@@ -106,6 +106,10 @@ export interface ShareItem {
   url?: string
   previewUrl?: string // blob-URL für frisch hochgeladene Medien
   error?: string
+  /** Fehlgeschlagen, aber ein zweiter Versuch mit denselben Dateien kann klappen. */
+  retryable?: boolean
+  /** Alle Stücke sind drüben, der Main-Prozess prüft die Datei auf Schadsoftware. */
+  finishing?: 'scan'
   /**
    * Nur bei Sammlungen (mehrere Dateien, ein Link): die enthaltenen Dateien für
    * die Anzeige in der Karte. `previewUrl` ist die blob-URL frisch hochgeladener

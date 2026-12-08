@@ -13,6 +13,7 @@ interface Props {
   onUpload: (files: FileList | File[]) => void
   onDelete: (item: ShareItem) => void
   onCancel: (item: ShareItem) => void
+  onRetry: (item: ShareItem) => void
   onSetExpiry: (item: ShareItem, expiresAt: number | null) => void
   onOpenSettings: () => void
 }
@@ -42,6 +43,7 @@ export function ShareView({
   onUpload,
   onDelete,
   onCancel,
+  onRetry,
   onSetExpiry,
   onOpenSettings
 }: Props): JSX.Element {
@@ -117,8 +119,10 @@ export function ShareView({
         </div>
       )}
 
-      {/* Mit Freigaben steht die Adresse in jedem Link, der Zustand oben in der Kopfzeile. */}
-      {!hasItems && (
+      {/* Mit Freigaben steht die Adresse in jedem Link, der Zustand oben in der Kopfzeile.
+          Nur solange die Links noch verbinden, steht er auch hier: Wer jetzt kopiert, soll
+          wissen, dass der Link erst in ein paar Sekunden geht. Störungen meldet die Leiste oben. */}
+      {(!hasItems || linkStatus?.state === 'connecting') && (
         <p className="linkline">
           <span role="status" className="linkline__status">
             <span className={`dot ${dotClass(linkStatus)}`} aria-hidden />
@@ -174,6 +178,7 @@ export function ShareView({
                   showPreview={showPreviews}
                   onDelete={onDelete}
                   onCancel={onCancel}
+                  onRetry={onRetry}
                   onSetExpiry={onSetExpiry}
                 />
               ))}

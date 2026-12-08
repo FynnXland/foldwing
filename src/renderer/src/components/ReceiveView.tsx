@@ -200,7 +200,7 @@ export function ReceiveView({ list, links, onRefresh, onShowRelayNotice }: Props
               </button>
             )}
             <button type="submit" className="btn btn--primary" disabled={creating}>
-              {creating ? '…' : 'Briefkasten anlegen'}
+              {creating ? 'Wird angelegt …' : 'Briefkasten anlegen'}
             </button>
           </div>
         </form>

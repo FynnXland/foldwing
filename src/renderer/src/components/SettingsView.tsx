@@ -11,6 +11,7 @@ import type {
 import { captureHotkey, hotkeyLabel } from '../lib/hotkey'
 import { APP_NAME } from '../brand'
 import { Icon } from './Icon'
+import { Confirm } from './Confirm'
 import { dotClass } from '../lib/link-status'
 
 interface Props {
@@ -20,6 +21,8 @@ interface Props {
   links: LinksInfo | null
   linkStatus: LinkStatus | null
   onLinksChanged: (info: LinksInfo) => void
+  /** Freigaben mit Link; ein Wechsel der Betriebsart fragt dann vorher. */
+  activeShares: number
 }
 
 type TestState =
@@ -46,6 +49,12 @@ function modes(relayHost: string): { mode: LinkMode; title: string; desc: string
       desc: `Mit deinem eigenen Cloudflare-Tunnel. ${relayHost} ist dann nicht beteiligt.`
     }
   ]
+}
+
+/** Rückfrage beim Wechsel der Betriebsart. Zurückschalten macht die alten Links wieder gültig. */
+function switchText(n: number, via: string): string {
+  const links = n === 1 ? 'Dein verschickter Link geht' : `Deine ${n} verschickten Links gehen`
+  return `Umschalten? ${links} nicht, solange deine Links über ${via} laufen. Jede Freigabe bekommt dafür einen neuen Link.`
 }
 
 function statusLineClass(s: LinkStatus | null): string {
@@ -123,7 +132,8 @@ export function SettingsView({
   onSetTheme,
   links,
   linkStatus,
-  onLinksChanged
+  onLinksChanged,
+  activeShares
 }: Props): JSX.Element {
   const fid = useId()
   // ---- Links ----
@@ -143,12 +153,22 @@ export function SettingsView({
     if (links.mode === 'domain') setAdvancedOpen(true)
   }, [links?.publicBaseUrl, links?.mode])
 
-  const chooseMode = async (mode: LinkMode): Promise<void> => {
+  // Wechsel der Betriebsart, der auf „Ja“ wartet: Die verschickten Links gehen dann nicht,
+  // solange die andere Betriebsart gilt. `save` = Speichern der Domain schaltet mit um.
+  const [pendingSwitch, setPendingSwitch] = useState<LinkMode | 'save' | null>(null)
+  const switches = (to: LinkMode): boolean => activeShares > 0 && !!links && links.mode !== to
+
+  const chooseMode = async (mode: LinkMode, confirmed = false): Promise<void> => {
     setLinkMsg(null)
     setTest({ phase: 'idle' })
+    setPendingSwitch(null)
     // Eigene Domain erst übernehmen, wenn Adresse und Token stehen; bis dahin nur aufklappen.
     if (mode === 'domain' && !(links?.publicBaseUrl && links.hasToken)) {
       setShowDomain(true)
+      return
+    }
+    if (!confirmed && switches(mode)) {
+      setPendingSwitch(mode)
       return
     }
     setShowDomain(mode === 'domain')
@@ -160,7 +180,12 @@ export function SettingsView({
     }
   }
 
-  const saveDomain = async (): Promise<void> => {
+  const saveDomain = async (confirmed = false): Promise<void> => {
+    if (!confirmed && switches('domain')) {
+      setPendingSwitch('save')
+      return
+    }
+    setPendingSwitch(null)
     setLinkBusy(true)
     setLinkMsg(null)
     try {
@@ -215,14 +240,24 @@ export function SettingsView({
     void (async () => setAppSettings(await window.foldwing.settingsGet()))()
   }, [])
 
-  const patchSettings = async (patch: {
+  // Schalter speichern sofort. Klappt das nicht, bleibt der alte Wert stehen (die Anzeige
+  // kommt aus dem Main-Prozess) und eine Leiste oben sagt es.
+  const [saveError, setSaveError] = useState('')
+  const saving = async (fn: () => Promise<void>): Promise<void> => {
+    try {
+      await fn()
+      setSaveError('')
+    } catch {
+      setSaveError('Die Einstellung ließ sich nicht speichern. Versuch es noch einmal.')
+    }
+  }
+
+  const patchSettings = (patch: {
     defaultTtlHours?: number
     closeToTray?: boolean
     autostart?: boolean
     scanUploads?: boolean
-  }): Promise<void> => {
-    setAppSettings(await window.foldwing.settingsSet(patch))
-  }
+  }): Promise<void> => saving(async () => setAppSettings(await window.foldwing.settingsSet(patch)))
 
   // Empfangen (Briefkasten): Zielordner. Ist der Briefkasten abgeschaltet, fehlt die Karte.
   const [inboxDir, setInboxDir] = useState<string | null>(null)
@@ -264,9 +299,7 @@ export function SettingsView({
     editorPath?: string
     magnifier?: boolean
     alwaysSave?: boolean
-  }): Promise<void> => {
-    setCap(await window.foldwing.captureSet(patch))
-  }
+  }): Promise<void> => saving(async () => setCap(await window.foldwing.captureSet(patch)))
   const pickSaveDir = async (): Promise<void> => {
     const r = await window.foldwing.capturePickSaveDir()
     if (r.ok) setCap(await window.foldwing.captureGet())
@@ -341,9 +374,8 @@ export function SettingsView({
     })()
     return window.foldwing.onUpdateStatus(setUpdate)
   }, [])
-  const setAutoUpdates = async (auto: boolean): Promise<void> => {
-    setUpdates(await window.foldwing.updatesSet({ auto }))
-  }
+  const setAutoUpdates = (auto: boolean): Promise<void> =>
+    saving(async () => setUpdates(await window.foldwing.updatesSet({ auto })))
   const releasesUrl = updates?.releasesUrl ?? about?.releasesUrl ?? ''
   const guideUrl = about ? `${about.repoUrl}/blob/main/docs/cloudflare-tunnel.de.md` : ''
 
@@ -355,6 +387,15 @@ export function SettingsView({
   return (
     <div>
       <h1 className="page-title">Einstellungen</h1>
+      {saveError && (
+        <div className="banner banner--problem banner--sticky" role="alert">
+          <span className="dot dot--problem" aria-hidden />
+          <span className="banner__text">{saveError}</span>
+          <button className="icon-btn" aria-label="Ausblenden" title="Ausblenden" onClick={() => setSaveError('')}>
+            <Icon name="x" size={15} />
+          </button>
+        </div>
+      )}
 
       <div className="settings">
         {/* ---- Links ---- */}
@@ -450,7 +491,7 @@ export function SettingsView({
                           )}
                         </div>
                         <div className="setting-row">
-                          <button className="btn btn--primary" onClick={saveDomain} disabled={linkBusy}>
+                          <button className="btn btn--primary" onClick={() => void saveDomain()} disabled={linkBusy}>
                             {domainPending ? 'Speichern und verwenden' : 'Speichern'}
                           </button>
                           {mode === 'domain' && (
@@ -488,6 +529,26 @@ export function SettingsView({
                 )
               })}
             </div>
+            {pendingSwitch && (
+              <Confirm
+                label="Weg der Links wechseln"
+                text={switchText(
+                  activeShares,
+                  pendingSwitch === 'relay' ? relayHost : 'deine eigene Domain'
+                )}
+                confirmLabel="Umschalten"
+                onConfirm={() =>
+                  void (pendingSwitch === 'save' ? saveDomain(true) : chooseMode(pendingSwitch, true))
+                }
+                onCancel={() => {
+                  setPendingSwitch(null)
+                  // Fokus zurück auf die gewählte Betriebsart bzw. „Speichern und verwenden“.
+                  requestAnimationFrame(() =>
+                    document.querySelector<HTMLElement>('input[name="link-mode"]:checked')?.focus()
+                  )
+                }}
+              />
+            )}
           </div>
 
           <p className={`status-line ${statusLineClass(linkStatus)}`} role="status">

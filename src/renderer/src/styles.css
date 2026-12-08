@@ -830,6 +830,17 @@ code,
   color: var(--danger-fg);
 }
 
+.share-card__fail {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.share-card__fail .share-card__error {
+  flex: 1;
+  min-width: 220px;
+}
+
 /* Rückfrage vor Aktionen, die einen Link oder eine Datei kosten (Confirm.tsx). */
 .confirm {
   display: flex;
@@ -1089,6 +1100,12 @@ code,
 .banner--info {
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+/* Bleibt beim Scrollen oben stehen (Einstellungen: Fehler beim Speichern eines Schalters). */
+.banner--sticky {
+  position: sticky;
+  top: 8px;
+  z-index: 5;
 }
 .banner--problem {
   background: var(--danger-bg);

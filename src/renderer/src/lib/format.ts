@@ -25,14 +25,18 @@ export function formatWhen(ts: number, now: number): string {
   return `${d.toLocaleDateString('de-DE', { day: 'numeric', month: 'short' })}, ${time}`
 }
 
-/** Restlaufzeit menschenlesbar (z. B. "24 Std.", "7 Tage"). */
-export function formatRemaining(ms: number): string {
+/**
+ * Restlaufzeit menschenlesbar (z. B. "24 Std.", "7 Tage"). Mit `dative` für den Satz
+ * „Läuft in … ab“: „in 7 Tagen“ statt „in 7 Tage“.
+ */
+export function formatRemaining(ms: number, dative = false): string {
   if (ms <= 0) return 'abgelaufen'
   const min = Math.round(ms / 60_000)
-  if (min < 1) return 'unter 1 Min.'
+  if (min < 1) return dative ? 'weniger als 1 Min.' : 'unter 1 Min.'
   if (min < 60) return `${min} Min.`
   const h = Math.round(min / 60)
   if (h < 48) return h === 1 ? '1 Std.' : `${h} Std.`
   const d = Math.round(h / 24)
-  return d === 1 ? '1 Tag' : `${d} Tage`
+  if (d === 1) return '1 Tag'
+  return dative ? `${d} Tagen` : `${d} Tage`
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { isCancelled, uploadBundle, uploadShare } from './lib/upload'
+import { isCancelled, UploadRejected, uploadBundle, uploadShare, type UploadOptions } from './lib/upload'
 import { BUNDLE_MIME } from './types'
 import type { LinksInfo, LinkStatus, ServerInfo, ShareItem } from './types'
 import { Header } from './components/Header'
@@ -192,6 +192,20 @@ export default function App(): JSX.Element {
   const untrack = (localId: string) => (): void => {
     uploads.current.delete(localId)
   }
+  // Dateien fehlgeschlagener Uploads, damit „Noch einmal“ sie ohne neues Ablegen schickt.
+  const retryFiles = useRef(new Map<string, File[]>())
+  const uploadOptions = (localId: string): UploadOptions => ({
+    signal: track(localId),
+    // Ab hier arbeitet der Main-Prozess. Nur ein Virenscan dauert spürbar; ohne ihn bleibt
+    // die Anzeige bei 100 %, statt für ein paar Millisekunden umzuspringen.
+    onFinishing: () =>
+      void window.foldwing
+        .settingsGet()
+        .then((s) => {
+          if (s.scanUploads) patch(localId, { finishing: 'scan' })
+        })
+        .catch(() => undefined)
+  })
 
   const patch = useCallback((id: string, p: Partial<ShareItem>) => {
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...p } : it)))
@@ -207,9 +221,13 @@ export default function App(): JSX.Element {
         (err: unknown): void => {
           // Abgebrochen: Die Karte ist schon weg, es gibt nichts zu melden.
           if (isCancelled(err)) return
+          const retryable = !(err instanceof UploadRejected)
+          if (retryable) retryFiles.current.set(localId, files)
           patch(localId, {
             status: 'failed',
-            error: uploadError(err)
+            error: uploadError(err),
+            retryable,
+            finishing: undefined
           })
         }
 
@@ -231,7 +249,7 @@ export default function App(): JSX.Element {
         setItems((prev) => [...prev, item])
 
         // Lokal in den eingebetteten Server streamen.
-        uploadShare(file, (progress) => patch(localId, { progress }), track(localId))
+        uploadShare(file, (progress) => patch(localId, { progress }), uploadOptions(localId))
           .then((share) =>
             setItems((prev) =>
               prev.map((it) =>
@@ -277,7 +295,7 @@ export default function App(): JSX.Element {
       }
       setItems((prev) => [...prev, item])
 
-      uploadBundle(files, (progress) => patch(localId, { progress }), track(localId))
+      uploadBundle(files, (progress) => patch(localId, { progress }), uploadOptions(localId))
         .then((share) =>
           setItems((prev) =>
             prev.map((it) =>
@@ -306,11 +324,36 @@ export default function App(): JSX.Element {
     [patch]
   )
 
-  const handleDelete = useCallback(async (item: ShareItem) => {
-    if (item.status === 'done') await window.foldwing.deleteShare(item.id)
-    revokePreviews(item) // Speicher freigeben
-    setItems((prev) => prev.filter((it) => it.id !== item.id))
-  }, [])
+  const handleDelete = useCallback(
+    async (item: ShareItem) => {
+      if (item.status === 'done') {
+        try {
+          const r = await window.foldwing.deleteShare(item.id)
+          if (!r.ok) throw new Error()
+        } catch {
+          patch(item.id, { error: 'Löschen hat nicht geklappt. Versuch es noch einmal.' })
+          return
+        }
+      }
+      retryFiles.current.delete(item.id)
+      revokePreviews(item) // Speicher freigeben
+      setItems((prev) => prev.filter((it) => it.id !== item.id))
+    },
+    [patch]
+  )
+
+  // „Noch einmal“ nach einem Fehler: dieselben Dateien als neue Karte, oben in der Liste.
+  const handleRetry = useCallback(
+    (item: ShareItem) => {
+      const files = retryFiles.current.get(item.id)
+      if (!files) return
+      retryFiles.current.delete(item.id)
+      revokePreviews(item)
+      setItems((prev) => prev.filter((it) => it.id !== item.id))
+      handleUpload(files)
+    },
+    [handleUpload]
+  )
 
   // Hochladen abbrechen: Signal setzen, Karte sofort entfernen. Aufräumen im Main-Prozess
   // (Teildatei verwerfen bzw. fertige Freigabe wieder löschen) erledigt upload.ts.
@@ -320,14 +363,18 @@ export default function App(): JSX.Element {
     setItems((prev) => prev.filter((it) => it.id !== item.id))
   }, [])
 
-  const handleSetExpiry = useCallback(async (item: ShareItem, expiresAt: number | null) => {
-    const r = await window.foldwing.setShareExpiry(item.id, expiresAt)
-    if (r.ok) {
-      setItems((prev) =>
-        prev.map((it) => (it.id === item.id ? { ...it, expiresAt: r.share.expiresAt } : it))
-      )
-    }
-  }, [])
+  const handleSetExpiry = useCallback(
+    async (item: ShareItem, expiresAt: number | null) => {
+      try {
+        const r = await window.foldwing.setShareExpiry(item.id, expiresAt)
+        if (!r.ok) throw new Error()
+        patch(item.id, { expiresAt: r.share.expiresAt, error: undefined })
+      } catch {
+        patch(item.id, { error: 'Der Ablauf ließ sich nicht ändern. Versuch es noch einmal.' })
+      }
+    },
+    [patch]
+  )
 
   // Von außen ergänzte Freigaben (z. B. hochgeladener Screenshot) live aufnehmen.
   useEffect(() => {
@@ -472,6 +519,7 @@ export default function App(): JSX.Element {
               links={links}
               linkStatus={linkStatus}
               onLinksChanged={handleLinksChanged}
+              activeShares={items.filter((it) => it.status === 'done').length}
             />
           ) : view === 'inbox' ? (
             inbox.state.phase === 'ready' ? (
@@ -502,6 +550,7 @@ export default function App(): JSX.Element {
               onUpload={handleUpload}
               onDelete={handleDelete}
               onCancel={handleCancel}
+              onRetry={handleRetry}
               onSetExpiry={handleSetExpiry}
             />
           )}

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import type { ShareItem } from '../types'
 import { formatBytes, formatRemaining } from '../lib/format'
 import { Icon, type IconName } from './Icon'
 import { Confirm } from './Confirm'
+import { LinkField } from './LinkField'
 import { modelFormat } from '../../../viewer/formats'
 
 interface Props {
@@ -12,6 +13,8 @@ interface Props {
   onDelete: (item: ShareItem) => void
   /** Laufendes Hochladen abbrechen; die Karte verschwindet. */
   onCancel: (item: ShareItem) => void
+  /** Fehlgeschlagenen Upload mit denselben Dateien noch einmal starten. */
+  onRetry: (item: ShareItem) => void
   onSetExpiry: (item: ShareItem, expiresAt: number | null) => void
 }
 
@@ -71,25 +74,14 @@ const VISIBLE_FILES = 5
 function expiryText(remaining: number | null): string {
   if (remaining === null) return 'Läuft nie ab'
   if (remaining <= 0) return 'Abgelaufen'
-  return `Läuft in ${formatRemaining(remaining)} ab`
+  return `Läuft in ${formatRemaining(remaining, true)} ab`
 }
 
 /** Eine Freigabe: Datei, Link mit Kopieren, Ablauf, Öffnen und Löschen. */
-export function ShareCard({ item, now, showPreview, onDelete, onCancel, onSetExpiry }: Props): JSX.Element {
-  const [copied, setCopied] = useState<'ok' | 'fail' | null>(null)
+export function ShareCard({ item, now, showPreview, onDelete, onCancel, onRetry, onSetExpiry }: Props): JSX.Element {
   const [expanded, setExpanded] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const timers = useRef<number[]>([])
   const trashRef = useRef<HTMLButtonElement>(null)
-  useEffect(
-    () => () => {
-      for (const t of timers.current) window.clearTimeout(t)
-    },
-    []
-  )
-  const later = (fn: () => void, ms: number): void => {
-    timers.current.push(window.setTimeout(fn, ms))
-  }
 
   const pct = Math.round(item.progress * 100)
   const files = item.files ?? []
@@ -97,17 +89,6 @@ export function ShareCard({ item, now, showPreview, onDelete, onCancel, onSetExp
   const kind = isBundle ? 'bundle' : detectKind(item.name, item.mime)
   const shown = expanded ? files : files.slice(0, VISIBLE_FILES)
   const hidden = files.length - shown.length
-
-  const copyLink = async (): Promise<void> => {
-    if (!item.url) return
-    try {
-      await navigator.clipboard.writeText(item.url)
-      setCopied('ok')
-    } catch {
-      setCopied('fail')
-    }
-    later(() => setCopied(null), 1800)
-  }
 
   const open = (): void => {
     if (item.url) window.foldwing.openExternal(item.url)
@@ -164,7 +145,9 @@ export function ShareCard({ item, now, showPreview, onDelete, onCancel, onSetExp
               >
                 <span style={{ width: `${pct}%` }} />
               </span>
-              <span className="ftile__pct">Wird vorbereitet · {pct} %</span>
+              <span className="ftile__pct">
+                {item.finishing === 'scan' ? 'Wird geprüft' : `Wird vorbereitet · ${pct} %`}
+              </span>
             </div>
           ) : (
             <div className="ftile__meta">
@@ -278,32 +261,23 @@ export function ShareCard({ item, now, showPreview, onDelete, onCancel, onSetExp
         </ul>
       )}
 
-      {item.status === 'done' && item.url && (
-        <div className="linkfield">
-          <Icon name="link" size={16} />
-          <span className="linkfield__url" title={item.url}>
-            {item.url}
-          </span>
-          <button
-            className={`linkfield__btn ${copied === 'ok' ? 'linkfield__btn--copied' : ''}`}
-            onClick={copyLink}
-          >
-            <Icon name={copied === 'ok' ? 'check' : 'copy'} size={14} />
-            {copied === 'ok' ? 'Kopiert' : copied === 'fail' ? 'Nicht kopiert' : 'Link kopieren'}
-          </button>
-          <span className="sr-only" aria-live="polite">
-            {copied === 'ok'
-              ? 'Link kopiert'
-              : copied === 'fail'
-              ? 'Kopieren hat nicht geklappt. Markier den Link und kopier ihn von Hand.'
-              : ''}
-          </span>
-        </div>
-      )}
+      {item.status === 'done' && item.url && <LinkField url={item.url} />}
 
       {item.status === 'failed' && (
+        <div className="share-card__fail">
+          <p className="share-card__error" role="alert">
+            {item.error || 'Das Teilen hat nicht geklappt. Versuch es noch einmal.'}
+          </p>
+          {item.retryable && (
+            <button className="btn btn--sm" onClick={() => onRetry(item)}>
+              Noch einmal
+            </button>
+          )}
+        </div>
+      )}
+      {item.status === 'done' && item.error && (
         <p className="share-card__error" role="alert">
-          {item.error || 'Das Teilen hat nicht geklappt. Versuch es noch einmal.'}
+          {item.error}
         </p>
       )}
     </article>

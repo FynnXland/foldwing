@@ -12,6 +12,30 @@ export class UploadCancelled extends Error {
 
 export const isCancelled = (err: unknown): boolean => err instanceof UploadCancelled
 
+/**
+ * Der Main-Prozess hat die Datei bewusst abgelehnt (z. B. Schadsoftware gefunden). Ein
+ * zweiter Versuch mit derselben Datei bringt nichts.
+ */
+export class UploadRejected extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'UploadRejected'
+  }
+}
+
+export interface UploadOptions {
+  /** Abbrechen aus der Karte. */
+  signal?: AbortSignal
+  /** Alle Stücke sind drüben; jetzt kommen Virenscan und Ablage im Main-Prozess. */
+  onFinishing?: () => void
+}
+
+function endError(done: { error?: string }): Error {
+  return done.error
+    ? new UploadRejected(done.error)
+    : new Error('Das Teilen hat nicht geklappt. Versuch es noch einmal.')
+}
+
 function check(signal: AbortSignal | undefined): void {
   if (signal?.aborted) throw new UploadCancelled()
 }
@@ -34,7 +58,7 @@ async function dropIfCancelled(share: Share, signal: AbortSignal | undefined): P
 export async function uploadShare(
   file: File,
   onProgress: (progress: number) => void,
-  signal?: AbortSignal
+  { signal, onFinishing }: UploadOptions = {}
 ): Promise<Share> {
   const mime = file.type || 'application/octet-stream'
   const id = await window.foldwing.shareBegin(file.name, mime)
@@ -52,8 +76,9 @@ export async function uploadShare(
     }
 
     check(signal)
+    onFinishing?.()
     const done = await window.foldwing.shareEnd(id)
-    if (!done.ok) throw new Error(done.error ?? 'Das Teilen hat nicht geklappt. Versuch es noch einmal.')
+    if (!done.ok) throw endError(done)
     return await dropIfCancelled(done.share, signal)
   } catch (err) {
     // Aufräumen nach einem Fehler, den der Aufrufer meldet; nach shareEnd ist das ein No-op.
@@ -70,15 +95,19 @@ export async function uploadShare(
 export async function uploadBundle(
   files: File[],
   onProgress: (progress: number) => void,
-  signal?: AbortSignal
+  { signal, onFinishing }: UploadOptions = {}
 ): Promise<Share> {
   const total = files.reduce((sum, f) => sum + f.size, 0)
-  const { id, uploads } = await window.foldwing.bundleBegin(
-    files.map((f) => ({ name: f.name, mime: f.type || 'application/octet-stream' }))
-  )
+  // Lehnt der Main-Prozess die Sammlung schon beim Anlegen ab (leer, mehr als 100 Dateien),
+  // ändert ein zweiter Versuch mit denselben Dateien nichts.
+  const { id, uploads } = await window.foldwing
+    .bundleBegin(files.map((f) => ({ name: f.name, mime: f.type || 'application/octet-stream' })))
+    .catch((err: unknown) => {
+      throw new UploadRejected(String((err as Error)?.message ?? err))
+    })
 
   try {
-    if (uploads.length !== files.length) throw new Error('Die Sammlung ließ sich nicht anlegen. Versuch es noch einmal.')
+    if (uploads.length !== files.length) throw new UploadRejected('Die Sammlung ließ sich nicht anlegen.')
 
     let sent = 0
     for (let i = 0; i < files.length; i++) {
@@ -98,8 +127,9 @@ export async function uploadBundle(
     }
 
     check(signal)
+    onFinishing?.()
     const done = await window.foldwing.bundleEnd(id)
-    if (!done.ok) throw new Error(done.error ?? 'Das Teilen hat nicht geklappt. Versuch es noch einmal.')
+    if (!done.ok) throw endError(done)
     const share = await dropIfCancelled(done.share, signal)
     onProgress(1)
     return share
