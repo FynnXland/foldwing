@@ -52,11 +52,15 @@
   --fs-sm: 0.8125rem;
   --fs-xs: 0.75rem;
 
-  --radius-xs: 5px;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 20px;
+  /* Laufweite: je größer die Überschrift, desto enger */
+  --tracking-page: -0.025em;
+  --tracking-title: -0.015em;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
   --radius-pill: 999px;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-fast: 120ms;
@@ -107,9 +111,11 @@
   --kind-audio: #be185d;
   --kind-file: #5d6875;
 
-  --shadow-xs: 0 1px 2px rgba(21, 26, 32, 0.06);
-  --shadow-md: 0 4px 12px rgba(21, 26, 32, 0.07), 0 1px 3px rgba(21, 26, 32, 0.06);
-  --shadow-lg: 0 12px 32px rgba(21, 26, 32, 0.14), 0 2px 8px rgba(21, 26, 32, 0.06);
+  /* Flächen bekommen einen feinen Ring statt eines Randes; Schatten nur noch angedeutet. */
+  --ring: 0 0 0 1px rgba(21, 26, 32, 0.08);
+  --shadow-xs: var(--ring), 0 1px 2px rgba(21, 26, 32, 0.04);
+  --shadow-lg: var(--ring), 0 1px 1px rgba(21, 26, 32, 0.02), 0 8px 16px -4px rgba(21, 26, 32, 0.06),
+    0 24px 32px -8px rgba(21, 26, 32, 0.1);
 
   color-scheme: light;
   font-family: var(--font-sans);
@@ -156,9 +162,10 @@
   --kind-audio: #f48fb8;
   --kind-file: #a3acb8;
 
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
-  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
+  --ring: 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --shadow-xs: var(--ring), 0 1px 2px rgba(0, 0, 0, 0.16);
+  --shadow-lg: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 8px 16px -4px rgba(0, 0, 0, 0.4),
+    0 24px 32px -8px rgba(0, 0, 0, 0.5);
 
   color-scheme: dark;
 }
@@ -557,7 +564,6 @@ code,
 
 .card {
   background: var(--surface-card);
-  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-xs);
 }
@@ -637,7 +643,7 @@ code,
   margin: 0 0 8px;
   font-size: var(--fs-page);
   font-weight: 600;
-  letter-spacing: -0.015em;
+  letter-spacing: var(--tracking-page);
   line-height: 1.15;
 }
 .intro p {
@@ -708,7 +714,7 @@ code,
 .dropzone__title {
   font-size: var(--fs-title);
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: var(--tracking-title);
 }
 .dropzone__hint {
   margin-top: 4px;
@@ -758,6 +764,7 @@ code,
   flex: 1;
   font-size: var(--fs-title);
   font-weight: 600;
+  letter-spacing: var(--tracking-title);
 }
 .list-head__count {
   font-variant-numeric: tabular-nums;
@@ -814,7 +821,7 @@ code,
   gap: 12px;
 }
 .share-card--failed {
-  border-color: color-mix(in srgb, var(--danger-fg) 45%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--danger-fg) 45%, transparent);
 }
 .share-card__preview {
   width: 100%;
@@ -1130,7 +1137,7 @@ code,
   margin: 0 0 18px;
   font-size: var(--fs-page);
   font-weight: 600;
-  letter-spacing: -0.01em;
+  letter-spacing: var(--tracking-page);
 }
 .settings {
   display: flex;
@@ -1139,7 +1146,6 @@ code,
 }
 .setting-card {
   background: var(--surface-card);
-  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   padding: 18px 20px;
   box-shadow: var(--shadow-xs);
@@ -1148,6 +1154,7 @@ code,
   margin: 0 0 4px;
   font-size: var(--fs-title);
   font-weight: 600;
+  letter-spacing: var(--tracking-title);
 }
 /* Ohne Beschreibung: etwas Luft zwischen Titel und erster Einstellung */
 .setting-card__title + .setting-row,
@@ -1502,13 +1509,13 @@ kbd {
   padding: 22px 24px 20px;
   border-radius: var(--radius-lg);
   background: var(--surface-card);
-  border: 1px solid var(--border-subtle);
   box-shadow: var(--shadow-lg);
 }
 .modal__title {
   margin: 0 0 10px;
   font-size: var(--fs-title);
   font-weight: 600;
+  letter-spacing: var(--tracking-title);
 }
 .modal__text {
   margin: 0 0 12px;
@@ -1844,6 +1851,7 @@ kbd {
   margin: 0;
   font-size: var(--fs-title);
   font-weight: 600;
+  letter-spacing: var(--tracking-title);
 }
 .inbox-form__grid {
   display: grid;
@@ -1926,6 +1934,7 @@ kbd {
   margin: 0;
   font-size: var(--fs-title);
   font-weight: 600;
+  letter-spacing: var(--tracking-title);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
