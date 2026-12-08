@@ -298,7 +298,7 @@ git clone https://github.com/FynnXland/foldwing.git
 cd foldwing
 npm ci
 npm run dev          # run from source (quit an installed Foldwing first)
-npm test             # about 300 tests, offline; Cloudflare, the relay and the scanner are mocked
+npm test             # about 600 tests, offline; Cloudflare, the relay and the scanner are mocked
 npm run typecheck
 npm run dist:win     # Windows: installer and portable app in release\
 npm run dist:linux   # Linux: AppImage and .deb in release/

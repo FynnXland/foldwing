@@ -196,7 +196,7 @@ docs/                 architecture, relay, cloudflare-tunnel (en/de), releasing;
 npm ci              # Abhängigkeiten exakt nach Lockfile
 npm run dev         # App im Dev-Modus (installierte App vorher beenden, s. u.)
 npm run typecheck   # tsc für Main + Renderer (IMMER vor "fertig")
-npm test            # Headless-Tests (node:test + esbuild), rund 300 Tests in tests/
+npm test            # Headless-Tests (node:test + esbuild), rund 600 Tests in tests/
 node scripts/test.mjs relay   # nur Testdateien mit „relay“ im Namen
 npm run build       # 3D-Betrachter + electron-vite Produktions-Bundle nach out/
 npm run build:viewer  # nur den 3D-Betrachter bauen (resources/viewer, worker/relay/public/_/3d)
@@ -236,7 +236,7 @@ node worker/scripts/moderate.mjs <befehl> …   # Moderation (block/unblock/look
 
 1. **Verifizieren statt behaupten.** Nach jeder inhaltlichen Änderung:
    `npm run typecheck` **muss** grün sein, und `npm test` **muss** grün sein (node:test
-   + esbuild, rund 300 Tests in `tests/`). Neue testbare Logik im Main-Prozess
+   + esbuild, rund 600 Tests in `tests/`). Neue testbare Logik im Main-Prozess
    (electron-frei) bekommt eine dauerhafte Datei `tests/<thema>.test.ts` – gegen Mocks,
    wo echte externe Dienste nötig wären (z. B. der Relay-Worker gegen einen Fake-Store und
    gestubbte Tunnel, der Relay-Client mit `fetch`-Stub; nie gegen den echten Relay). Nur für

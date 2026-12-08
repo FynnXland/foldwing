@@ -301,7 +301,7 @@ git clone https://github.com/FynnXland/foldwing.git
 cd foldwing
 npm ci
 npm run dev          # aus dem Quelltext starten (installiertes Foldwing vorher beenden)
-npm test             # rund 300 Tests, offline; Cloudflare, Relay und Virenscanner sind ersetzt
+npm test             # rund 600 Tests, offline; Cloudflare, Relay und Virenscanner sind ersetzt
 npm run typecheck
 npm run dist:win     # Windows: Installer und portable App in release\
 npm run dist:linux   # Linux: AppImage und .deb in release/

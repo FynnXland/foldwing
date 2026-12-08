@@ -4,18 +4,24 @@ Was sich für Nutzer von Foldwing (bis 1.3.0 FlowShare) geändert hat, neueste z
 
 Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die Versionsnummern folgen [Semantic Versioning](https://semver.org/lang/de/).
 
-## [1.5.0] - 2026-12-03
+## [1.5.1] - 2026-12-08
 
 **Neu: der Briefkasten. Andere können dir über einen Link Dateien schicken, die direkt auf deinem PC landen.**
+
+Die Version 1.5.0 kam nie heraus; alles, was für sie geplant war, steckt in 1.5.1.
 
 ### Neu
 
 - Briefkasten im neuen Bereich „Empfangen“: Du legst einen Link an, wer ihn hat, wirft Dateien ein. Sie landen geprüft in `Downloads\Foldwing`, auch sehr große Dateien kommen in Teilen und bit-genau an. Ablauf, Größengrenze, Schließen und neuer Link sind wählbar.
 - 3D-Vorschau auf den Freigabe-Seiten: Modelle (z. B. glTF, STL, OBJ) und CAD-Dateien (STEP, IGES) lassen sich im Browser drehen.
+- Hochladen lässt sich abbrechen: Klick auf das Kreuz an der Karte, dann bleibt nichts zurück. Hat es nicht geklappt, holst du es mit „Noch einmal“ nach.
 - Neue Kopfzeile und aufgefrischte Oberfläche, überarbeitete Freigabe-Seiten.
 
 ### Geändert
 
+- Bevor du eine Freigabe löschst, einen Briefkasten schließt oder löschst, den Weg der Links wechselst oder die Adresse deiner Domain änderst, fragt Foldwing kurz nach und sagt dir, was dann mit deinen verschickten Links passiert.
+- Foldwing sagt dir, wenn etwas dauert oder nicht geklappt hat: während der Virenscan nach dem Hochladen läuft, beim Anlegen und Erneuern eines Briefkastens und wenn sich eine Einstellung nicht speichern lässt.
+- Ruhigeres Aussehen in der App und auf den Freigabe-Seiten: feine Ränder statt Schatten, etwas weniger runde Ecken.
 - Foldwing verbindet sich beim Start schneller.
 - Der Hinweis zu foldwing.online hat einen neuen Text und erscheint deshalb einmal neu.
 

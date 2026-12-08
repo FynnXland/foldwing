@@ -1,6 +1,6 @@
 # Foldwing architecture
 
-Status: Foldwing 1.5.0. This page is for contributors: how a file travels from the window to
+Status: Foldwing 1.5.1. This page is for contributors: how a file travels from the window to
 a recipient's browser, which module does what, and why the server is not always running. The
 source code is the final authority. Code comments are in German.
 
@@ -383,7 +383,7 @@ retired keys (`RETIRED_KEYS`, such as `teamName`, `license`, `tunnel.mode`).
 ## Tests
 
 `npm test` (`scripts/test.mjs`) bundles every `tests/*.test.ts` and `*.test.mjs` with esbuild
-and runs them with `node --test`, about 300 tests. Electron isn't available there, so logic
+and runs them with `node --test`, about 600 tests. Electron isn't available there, so logic
 worth testing lives in electron-free modules (`sharing-policy.ts`, `links.ts`, `relay.ts`,
 `tunnel-dns.ts`, `update-mode.ts`, `config.ts`, `tunnel.ts`, `capture-idle.ts`,
 `capture-geometry.ts`, `zip-write.ts`, `preview.ts`, `store.ts`, `server.ts`).
