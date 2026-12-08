@@ -71,7 +71,7 @@ export function Header({
           <button
             className="statuschip"
             title={linkStatus.text}
-            aria-label={`Links: ${shortState(linkStatus)}. Zu den Einstellungen`}
+            aria-label={`Links: ${shortState(linkStatus).replace(/[\s.…]+$/, '')}. Zu den Einstellungen`}
             onClick={onOpenLinkSettings}
           >
             <span className={`dot ${dotClass(linkStatus)}`} aria-hidden />

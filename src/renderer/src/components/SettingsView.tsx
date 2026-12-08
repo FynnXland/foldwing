@@ -13,6 +13,7 @@ import { APP_NAME } from '../brand'
 import { Icon } from './Icon'
 import { Confirm } from './Confirm'
 import { dotClass } from '../lib/link-status'
+import { movesDomainLinks } from '../lib/domain-change'
 
 interface Props {
   server: ServerInfo | null
@@ -55,6 +56,13 @@ function modes(relayHost: string): { mode: LinkMode; title: string; desc: string
 function switchText(n: number, via: string): string {
   const links = n === 1 ? 'Dein verschickter Link geht' : `Deine ${n} verschickten Links gehen`
   return `Umschalten? ${links} nicht, solange deine Links über ${via} laufen. Jede Freigabe bekommt dafür einen neuen Link.`
+}
+
+/** Rückfrage, wenn im Domain-Betrieb eine andere Adresse gespeichert wird. */
+function addressText(n: number): string {
+  const links = n === 1 ? 'Dein verschickter Link nennt' : `Deine ${n} verschickten Links nennen`
+  const go = n === 1 ? 'geht' : 'gehen'
+  return `Adresse ändern? ${links} noch die alte Adresse und ${go} nur, solange sie weiter zu deinem Tunnel führt. Jede Freigabe bekommt einen Link mit der neuen Adresse.`
 }
 
 function statusLineClass(s: LinkStatus | null): string {
@@ -154,8 +162,9 @@ export function SettingsView({
   }, [links?.publicBaseUrl, links?.mode])
 
   // Wechsel der Betriebsart, der auf „Ja“ wartet: Die verschickten Links gehen dann nicht,
-  // solange die andere Betriebsart gilt. `save` = Speichern der Domain schaltet mit um.
-  const [pendingSwitch, setPendingSwitch] = useState<LinkMode | 'save' | null>(null)
+  // solange die andere Betriebsart gilt. `save` = Speichern der Domain schaltet mit um,
+  // `address` = Speichern ändert im Domain-Betrieb die Adresse der Links.
+  const [pendingSwitch, setPendingSwitch] = useState<LinkMode | 'save' | 'address' | null>(null)
   const switches = (to: LinkMode): boolean => activeShares > 0 && !!links && links.mode !== to
 
   const chooseMode = async (mode: LinkMode, confirmed = false): Promise<void> => {
@@ -181,13 +190,17 @@ export function SettingsView({
   }
 
   const saveDomain = async (confirmed = false): Promise<void> => {
+    setLinkMsg(null)
     if (!confirmed && switches('domain')) {
       setPendingSwitch('save')
       return
     }
+    if (!confirmed && links && movesDomainLinks(links, domain, activeShares)) {
+      setPendingSwitch('address')
+      return
+    }
     setPendingSwitch(null)
     setLinkBusy(true)
-    setLinkMsg(null)
     try {
       const patch: { mode: LinkMode; publicBaseUrl: string; token?: string } = {
         mode: 'domain',
@@ -531,20 +544,27 @@ export function SettingsView({
             </div>
             {pendingSwitch && (
               <Confirm
-                label="Weg der Links wechseln"
-                text={switchText(
-                  activeShares,
-                  pendingSwitch === 'relay' ? relayHost : 'deine eigene Domain'
-                )}
-                confirmLabel="Umschalten"
+                label={pendingSwitch === 'address' ? 'Adresse der Links ändern' : 'Weg der Links wechseln'}
+                text={
+                  pendingSwitch === 'address'
+                    ? addressText(activeShares)
+                    : switchText(activeShares, pendingSwitch === 'relay' ? relayHost : 'deine eigene Domain')
+                }
+                confirmLabel={pendingSwitch === 'address' ? 'Adresse ändern' : 'Umschalten'}
                 onConfirm={() =>
-                  void (pendingSwitch === 'save' ? saveDomain(true) : chooseMode(pendingSwitch, true))
+                  void (pendingSwitch === 'save' || pendingSwitch === 'address'
+                    ? saveDomain(true)
+                    : chooseMode(pendingSwitch, true))
                 }
                 onCancel={() => {
+                  const back = pendingSwitch === 'address'
                   setPendingSwitch(null)
-                  // Fokus zurück auf die gewählte Betriebsart bzw. „Speichern und verwenden“.
+                  // Fokus zurück auf das Adressfeld bzw. die gewählte Betriebsart.
                   requestAnimationFrame(() =>
-                    document.querySelector<HTMLElement>('input[name="link-mode"]:checked')?.focus()
+                    (back
+                      ? document.getElementById(`${fid}-domain`)
+                      : document.querySelector<HTMLElement>('input[name="link-mode"]:checked')
+                    )?.focus()
                   )
                 }}
               />
