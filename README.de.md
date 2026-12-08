@@ -229,7 +229,8 @@ funktioniert das Wichtigste, Feinheiten können fehlen:
   30 Tage oder *Nie* ein. Den Standard für neue Freigaben findest du unter *Einstellungen* →
   *Freigaben* → *Ablauf neuer Freigaben*. Ein abgelaufener Link geht sofort nicht mehr, seine
   Dateien sind spätestens eine Minute später gelöscht.
-- **Löschen** mit dem Papierkorb-Symbol und *Wirklich löschen?*; der Link geht sofort nicht mehr.
+- **Löschen** mit dem Papierkorb-Symbol und *Löschen*; der Link geht sofort nicht mehr. Solange
+  eine Datei noch hochlädt, bricht das Kreuz auf ihrer Karte ab.
 - **Nach einem Screenshot** speichert die Leiste ihn auch in *Bilder\Foldwing* (oder im
   *Speicherordner* aus Einstellungen → *Screenshots*) oder öffnet ihn zum Bearbeiten.
 - **Infobereich:** Schließt du das Fenster, läuft Foldwing weiter, die Links bleiben online,

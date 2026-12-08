@@ -830,6 +830,33 @@ code,
   color: var(--danger-fg);
 }
 
+/* Rückfrage vor Aktionen, die einen Link oder eine Datei kosten (Confirm.tsx). */
+.confirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: var(--fs-sm);
+  color: var(--text-primary);
+}
+.confirm--inline {
+  margin-top: 8px;
+  padding-top: 0;
+  border-top: 0;
+}
+.confirm__text {
+  flex: 1;
+  min-width: 220px;
+  max-width: 64ch;
+}
+.confirm__actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
 .ftile {
   display: flex;
   align-items: center;
@@ -1921,22 +1948,13 @@ kbd {
   font-variant-numeric: tabular-nums;
   color: var(--text-secondary);
 }
-.inbox-card__actions,
-.inbox-card__confirm {
+.inbox-card__actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
   padding-top: 12px;
   border-top: 1px solid var(--border-subtle);
-}
-.inbox-card__confirm {
-  font-size: var(--fs-sm);
-  color: var(--text-secondary);
-}
-.inbox-card__confirm > span {
-  flex: 1;
-  min-width: 200px;
 }
 .inbox-card__spacer {
   flex: 1;

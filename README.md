@@ -226,8 +226,8 @@ essentials work, but some details may be missing:
   30 days or *Nie* (Never). The default for new shares is under *Einstellungen* → *Freigaben* →
   *Ablauf neuer Freigaben*. An expired link stops working at once, and its files are deleted
   within a minute.
-- **Delete** a share with the bin icon and confirm with *Wirklich löschen?* (Really delete?);
-  its link stops working right away.
+- **Delete** a share with the bin icon and confirm with *Löschen* (Delete); its link stops
+  working right away. While a file is still uploading, the cross on its card cancels it.
 - **After a screenshot**, the bar also saves it to *Pictures\Foldwing* (or the
   *Speicherordner* (save folder) set under *Einstellungen* → *Screenshots*) or opens it for editing.
 - **Notification area:** closing the window keeps Foldwing running, so links stay online and

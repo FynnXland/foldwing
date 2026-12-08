@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { uploadBundle, uploadShare } from './lib/upload'
+import { isCancelled, uploadBundle, uploadShare } from './lib/upload'
 import { BUNDLE_MIME } from './types'
 import type { LinksInfo, LinkStatus, ServerInfo, ShareItem } from './types'
 import { Header } from './components/Header'
@@ -182,6 +182,17 @@ export default function App(): JSX.Element {
     void inbox.refresh()
   }, [handleLinksChanged, inbox])
 
+  // Laufende Uploads, je lokaler Karten-ID; „Abbrechen“ in der Karte löst das Signal aus.
+  const uploads = useRef(new Map<string, AbortController>())
+  const track = (localId: string): AbortSignal => {
+    const ctrl = new AbortController()
+    uploads.current.set(localId, ctrl)
+    return ctrl.signal
+  }
+  const untrack = (localId: string) => (): void => {
+    uploads.current.delete(localId)
+  }
+
   const patch = useCallback((id: string, p: Partial<ShareItem>) => {
     setItems((prev) => prev.map((it) => (it.id === id ? { ...it, ...p } : it)))
   }, [])
@@ -193,11 +204,14 @@ export default function App(): JSX.Element {
 
       const onFail =
         (localId: string) =>
-        (err: unknown): void =>
+        (err: unknown): void => {
+          // Abgebrochen: Die Karte ist schon weg, es gibt nichts zu melden.
+          if (isCancelled(err)) return
           patch(localId, {
             status: 'failed',
             error: uploadError(err)
           })
+        }
 
       // Eine Datei: klassische Einzelfreigabe – die Empfänger-Seite zeigt die volle Vorschau.
       if (files.length === 1) {
@@ -217,7 +231,7 @@ export default function App(): JSX.Element {
         setItems((prev) => [...prev, item])
 
         // Lokal in den eingebetteten Server streamen.
-        uploadShare(file, (progress) => patch(localId, { progress }))
+        uploadShare(file, (progress) => patch(localId, { progress }), track(localId))
           .then((share) =>
             setItems((prev) =>
               prev.map((it) =>
@@ -235,6 +249,7 @@ export default function App(): JSX.Element {
             )
           )
           .catch(onFail(localId))
+          .finally(untrack(localId))
         return
       }
 
@@ -262,7 +277,7 @@ export default function App(): JSX.Element {
       }
       setItems((prev) => [...prev, item])
 
-      uploadBundle(files, (progress) => patch(localId, { progress }))
+      uploadBundle(files, (progress) => patch(localId, { progress }), track(localId))
         .then((share) =>
           setItems((prev) =>
             prev.map((it) =>
@@ -286,6 +301,7 @@ export default function App(): JSX.Element {
           )
         )
         .catch(onFail(localId))
+        .finally(untrack(localId))
     },
     [patch]
   )
@@ -293,6 +309,14 @@ export default function App(): JSX.Element {
   const handleDelete = useCallback(async (item: ShareItem) => {
     if (item.status === 'done') await window.foldwing.deleteShare(item.id)
     revokePreviews(item) // Speicher freigeben
+    setItems((prev) => prev.filter((it) => it.id !== item.id))
+  }, [])
+
+  // Hochladen abbrechen: Signal setzen, Karte sofort entfernen. Aufräumen im Main-Prozess
+  // (Teildatei verwerfen bzw. fertige Freigabe wieder löschen) erledigt upload.ts.
+  const handleCancel = useCallback((item: ShareItem) => {
+    uploads.current.get(item.id)?.abort()
+    revokePreviews(item)
     setItems((prev) => prev.filter((it) => it.id !== item.id))
   }, [])
 
@@ -477,6 +501,7 @@ export default function App(): JSX.Element {
               onOpenSettings={() => setView('settings')}
               onUpload={handleUpload}
               onDelete={handleDelete}
+              onCancel={handleCancel}
               onSetExpiry={handleSetExpiry}
             />
           )}

@@ -3,6 +3,7 @@ import type { Inbox, InboxEntry, InboxError } from '../types'
 import { formatBytes, formatRemaining, formatWhen } from '../lib/format'
 import { Icon } from './Icon'
 import { detectKind, KIND_ICON, KIND_LABEL } from './ShareCard'
+import { Confirm } from './Confirm'
 
 interface Props {
   inbox: Inbox
@@ -15,8 +16,6 @@ interface Props {
 }
 
 const VISIBLE_ENTRIES = 6
-/** So lange wartet „Wirklich löschen?“ auf den zweiten Klick. */
-const CONFIRM_MS = 5000
 
 const ERRORS: Partial<Record<InboxError, string>> = {
   not_found: 'Den gibt es nicht mehr.',
@@ -64,8 +63,7 @@ function EntryRow({
 }): JSX.Element {
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
-  const timer = useRef<number | undefined>(undefined)
-  useEffect(() => () => window.clearTimeout(timer.current), [])
+  const trashRef = useRef<HTMLButtonElement>(null)
 
   const kind = detectKind(e.name, '')
   const pct = e.size > 0 ? Math.min(100, Math.round(((e.received ?? 0) / e.size) * 100)) : 0
@@ -107,19 +105,22 @@ function EntryRow({
     }
   }
 
-  const askDelete = (): void => {
-    if (!confirm) {
-      setConfirm(true)
-      timer.current = window.setTimeout(() => setConfirm(false), CONFIRM_MS)
-      return
-    }
-    window.clearTimeout(timer.current)
-    setConfirm(false)
-    // Nur eine fertige Datei liegt im Ordner; sie geht in den Papierkorb.
-    void run(() => window.foldwing.inboxEntryDelete(inboxId, e.id, e.state === 'ready'))
-  }
-
   const canTouch = e.state === 'ready'
+
+  // Nur eine fertige Datei liegt im Ordner; sie geht in den Papierkorb, nach Rückfrage.
+  // Ein fehlgeschlagener oder verseuchter Eintrag ist nur noch eine Zeile: sofort weg.
+  const remove = (): void => {
+    setConfirm(false)
+    void run(() => window.foldwing.inboxEntryDelete(inboxId, e.id, canTouch))
+  }
+  const askDelete = (): void => {
+    if (canTouch) setConfirm((v) => !v)
+    else remove()
+  }
+  const cancelDelete = (): void => {
+    setConfirm(false)
+    requestAnimationFrame(() => trashRef.current?.focus())
+  }
 
   return (
     <li className="entry">
@@ -166,6 +167,16 @@ function EntryRow({
         {e.risky && canTouch && (
           <p className="entry__hint">Ein Programm. Starte es nur, wenn du dem Absender traust.</p>
         )}
+        {confirm && canTouch && (
+          <Confirm
+            inline
+            label={`${e.name} in den Papierkorb legen`}
+            text="In den Papierkorb legen? Von dort kannst du die Datei zurückholen."
+            confirmLabel="In den Papierkorb"
+            onConfirm={remove}
+            onCancel={cancelDelete}
+          />
+        )}
       </div>
       <div className="entry__actions">
         {canTouch && (
@@ -190,23 +201,19 @@ function EntryRow({
             </button>
           </>
         )}
-        {e.state !== 'receiving' &&
-          e.state !== 'checking' &&
-          (confirm ? (
-            <button className="btn btn--danger btn--sm" onClick={askDelete} disabled={busy}>
-              {canTouch ? 'In den Papierkorb?' : 'Entfernen?'}
-            </button>
-          ) : (
-            <button
-              className="icon-btn icon-btn--danger"
-              title={canTouch ? 'Löschen (in den Papierkorb)' : 'Aus der Liste entfernen'}
-              aria-label={`${e.name} ${canTouch ? 'löschen' : 'aus der Liste entfernen'}`}
-              disabled={busy}
-              onClick={askDelete}
-            >
-              <Icon name="trash" size={16} />
-            </button>
-          ))}
+        {e.state !== 'receiving' && e.state !== 'checking' && (
+          <button
+            ref={trashRef}
+            className="icon-btn icon-btn--danger"
+            title={canTouch ? 'Löschen (in den Papierkorb)' : 'Aus der Liste entfernen'}
+            aria-label={`${e.name} ${canTouch ? 'löschen' : 'aus der Liste entfernen'}`}
+            aria-expanded={canTouch ? confirm : undefined}
+            disabled={busy}
+            onClick={askDelete}
+          >
+            <Icon name="trash" size={16} />
+          </button>
+        )}
       </div>
     </li>
   )
@@ -216,7 +223,16 @@ function EntryRow({
 export function InboxCard({ inbox, now, relayAccepted, onShowRelayNotice, onChanged }: Props): JSX.Element {
   const [copied, setCopied] = useState<'ok' | 'fail' | null>(null)
   const [busy, setBusy] = useState<'close' | 'renew' | 'delete' | null>(null)
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  // Welche Aktion gerade auf „Ja“ wartet. Alle drei kosten den verschickten Link.
+  const [asking, setAsking] = useState<'close' | 'renew' | 'delete' | null>(null)
+  // Nach „Abbrechen“ kommt der Fokus auf den Knopf zurück, der gefragt hat.
+  const askers = useRef<Partial<Record<'close' | 'renew' | 'delete', HTMLButtonElement | null>>>({})
+  const refocus = useRef<'close' | 'renew' | 'delete' | null>(null)
+  useEffect(() => {
+    if (asking || !refocus.current) return
+    askers.current[refocus.current]?.focus()
+    refocus.current = null
+  }, [asking])
   const [expanded, setExpanded] = useState(false)
   const [error, setError] = useState('')
   const timers = useRef<number[]>([])
@@ -267,6 +283,48 @@ export function InboxCard({ inbox, now, relayAccepted, onShowRelayNotice, onChan
   }
 
   const title = inbox.title || 'Briefkasten ohne Titel'
+
+  // Was gerade hochgeladen wird, bricht bei „Neuer Link“ und „Löschen“ ab (inbox-store).
+  const arriving = inbox.entries.filter((e) => e.state === 'receiving').length
+  const arrivingNote =
+    arriving === 0
+      ? ''
+      : arriving === 1
+        ? ' Gerade kommt eine Datei an, die wird abgebrochen.'
+        : ` Gerade kommen ${arriving} Dateien an, die werden abgebrochen.`
+
+  const QUESTIONS = {
+    close: {
+      label: 'Briefkasten schließen',
+      // Laufende Uploads dürfen nach dem Schließen noch fertig werden (inbox-policy, discardReason).
+      text: `Briefkasten schließen? Wer den Link hat, kann dir danach nichts mehr schicken. Wieder öffnen geht nur mit einem neuen Link.${
+        arriving > 0 ? ' Was gerade ankommt, darf noch fertig werden.' : ''
+      }`,
+      confirm: 'Schließen'
+    },
+    renew: {
+      label: 'Neuen Link machen',
+      text: `Neuen Link machen? Der bisherige Link geht danach nicht mehr, du musst den neuen verschicken.${arrivingNote}`,
+      confirm: 'Neuer Link'
+    },
+    delete: {
+      label: 'Briefkasten löschen',
+      text: `Briefkasten löschen?${isOpen ? ' Der Link geht danach nicht mehr.' : ''} Die angekommenen Dateien bleiben in deinem Ordner.${arrivingNote}`,
+      confirm: 'Löschen'
+    }
+  } as const
+
+  const actions = {
+    close: () => window.foldwing.inboxClose(inbox.id),
+    renew: () => window.foldwing.inboxRenew(inbox.id),
+    delete: () => window.foldwing.inboxDelete(inbox.id)
+  }
+
+  // Ein geschlossener Briefkasten hat keinen Link mehr, den „Neuer Link“ kosten könnte.
+  const ask = (kind: 'close' | 'renew' | 'delete'): void => {
+    if (kind === 'renew' && !isOpen) void act('renew', actions.renew)
+    else setAsking(kind)
+  }
 
   return (
     <article className={`card inbox-card ${isOpen ? '' : 'inbox-card--shut'}`} aria-label={title}>
@@ -363,30 +421,31 @@ export function InboxCard({ inbox, now, relayAccepted, onShowRelayNotice, onChan
         </p>
       )}
 
-      {confirmDelete ? (
-        <div className="inbox-card__confirm" role="group" aria-label="Briefkasten löschen">
-          <span>Briefkasten löschen? Die angekommenen Dateien bleiben in deinem Ordner.</span>
-          <button className="btn btn--sm" onClick={() => setConfirmDelete(false)}>
-            Abbrechen
-          </button>
-          <button
-            className="btn btn--danger btn--sm"
-            disabled={busy === 'delete'}
-            onClick={() => {
-              setConfirmDelete(false)
-              void act('delete', () => window.foldwing.inboxDelete(inbox.id))
-            }}
-          >
-            {busy === 'delete' ? '…' : 'Löschen'}
-          </button>
-        </div>
+      {asking ? (
+        <Confirm
+          label={QUESTIONS[asking].label}
+          text={QUESTIONS[asking].text}
+          confirmLabel={QUESTIONS[asking].confirm}
+          onConfirm={() => {
+            const kind = asking
+            setAsking(null)
+            void act(kind, actions[kind])
+          }}
+          onCancel={() => {
+            refocus.current = asking
+            setAsking(null)
+          }}
+        />
       ) : (
         <div className="inbox-card__actions">
           {isOpen && (
             <button
               className="btn btn--sm"
               disabled={busy === 'close'}
-              onClick={() => void act('close', () => window.foldwing.inboxClose(inbox.id))}
+              ref={(el) => {
+              askers.current.close = el
+            }}
+              onClick={() => ask('close')}
             >
               {busy === 'close' ? '…' : 'Schließen'}
             </button>
@@ -395,7 +454,10 @@ export function InboxCard({ inbox, now, relayAccepted, onShowRelayNotice, onChan
             className={`btn btn--sm ${isOpen ? '' : 'btn--primary'}`}
             disabled={busy === 'renew'}
             title="Der Briefkasten bekommt eine neue Adresse. Der alte Link geht danach nicht mehr."
-            onClick={() => void act('renew', () => window.foldwing.inboxRenew(inbox.id))}
+            ref={(el) => {
+              askers.current.renew = el
+            }}
+            onClick={() => ask('renew')}
           >
             {busy === 'renew' ? '…' : 'Neuer Link'}
           </button>
@@ -403,7 +465,10 @@ export function InboxCard({ inbox, now, relayAccepted, onShowRelayNotice, onChan
           <button
             className="btn btn--ghost btn--sm"
             disabled={busy === 'delete'}
-            onClick={() => setConfirmDelete(true)}
+            ref={(el) => {
+              askers.current.delete = el
+            }}
+            onClick={() => ask('delete')}
           >
             {busy === 'delete' ? '…' : 'Löschen'}
           </button>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ShareItem } from '../types'
 import { formatBytes, formatRemaining } from '../lib/format'
 import { Icon, type IconName } from './Icon'
+import { Confirm } from './Confirm'
 import { modelFormat } from '../../../viewer/formats'
 
 interface Props {
@@ -9,6 +10,8 @@ interface Props {
   now: number
   showPreview: boolean
   onDelete: (item: ShareItem) => void
+  /** Laufendes Hochladen abbrechen; die Karte verschwindet. */
+  onCancel: (item: ShareItem) => void
   onSetExpiry: (item: ShareItem, expiresAt: number | null) => void
 }
 
@@ -63,10 +66,6 @@ export function detectKind(name: string, mime: string): Kind {
 }
 
 const VISIBLE_FILES = 5
-/** So lange wartet „Wirklich löschen?“ auf den zweiten Klick. */
-const CONFIRM_MS = 4000
-/** So lange nach dem Erscheinen von „Wirklich löschen?“ ein Klick noch nichts löscht (Doppelklick). */
-const CONFIRM_GUARD_MS = 400
 
 /** Ablauf in Worten, für die Auswahl in der Karte. */
 function expiryText(remaining: number | null): string {
@@ -76,12 +75,12 @@ function expiryText(remaining: number | null): string {
 }
 
 /** Eine Freigabe: Datei, Link mit Kopieren, Ablauf, Öffnen und Löschen. */
-export function ShareCard({ item, now, showPreview, onDelete, onSetExpiry }: Props): JSX.Element {
+export function ShareCard({ item, now, showPreview, onDelete, onCancel, onSetExpiry }: Props): JSX.Element {
   const [copied, setCopied] = useState<'ok' | 'fail' | null>(null)
   const [expanded, setExpanded] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const timers = useRef<number[]>([])
-  const armedAt = useRef(0)
+  const trashRef = useRef<HTMLButtonElement>(null)
   useEffect(
     () => () => {
       for (const t of timers.current) window.clearTimeout(t)
@@ -119,19 +118,14 @@ export function ShareCard({ item, now, showPreview, onDelete, onSetExpiry }: Pro
     onSetExpiry(item, value === 'never' ? null : Date.now() + Number(value) * HOUR)
   }
 
+  // Eine fehlgeschlagene Freigabe hat keinen Link, den jemand verlieren könnte: sofort weg.
   const askDelete = (): void => {
-    if (item.status === 'failed') {
-      onDelete(item)
-      return
-    }
-    if (confirmDelete) {
-      // Ein Doppelklick auf den Papierkorb soll nicht gleich löschen.
-      if (Date.now() - armedAt.current >= CONFIRM_GUARD_MS) onDelete(item)
-      return
-    }
-    armedAt.current = Date.now()
-    setConfirmDelete(true)
-    later(() => setConfirmDelete(false), CONFIRM_MS)
+    if (item.status === 'failed') onDelete(item)
+    else setConfirmDelete((v) => !v)
+  }
+  const cancelDelete = (): void => {
+    setConfirmDelete(false)
+    requestAnimationFrame(() => trashRef.current?.focus())
   }
 
   const remaining = item.expiresAt ? item.expiresAt - now : null
@@ -213,23 +207,45 @@ export function ShareCard({ item, now, showPreview, onDelete, onSetExpiry }: Pro
             <Icon name="external" size={16} />
           </button>
         )}
-        {item.status !== 'uploading' && (
-          confirmDelete ? (
-            <button className="btn btn--danger btn--sm" onClick={askDelete}>
-              Wirklich löschen?
-            </button>
-          ) : (
-            <button
-              className="icon-btn icon-btn--danger"
-              title={item.status === 'failed' ? 'Entfernen' : 'Freigabe löschen'}
-              aria-label={item.status === 'failed' ? 'Entfernen' : 'Freigabe löschen'}
-              onClick={askDelete}
-            >
-              <Icon name="trash" size={16} />
-            </button>
-          )
+        {item.status === 'uploading' ? (
+          <button
+            className="icon-btn"
+            title="Hochladen abbrechen"
+            aria-label="Hochladen abbrechen"
+            onClick={() => onCancel(item)}
+          >
+            <Icon name="x" size={16} />
+          </button>
+        ) : (
+          <button
+            ref={trashRef}
+            className="icon-btn icon-btn--danger"
+            title={item.status === 'failed' ? 'Entfernen' : 'Freigabe löschen'}
+            aria-label={item.status === 'failed' ? 'Entfernen' : 'Freigabe löschen'}
+            aria-expanded={item.status === 'failed' ? undefined : confirmDelete}
+            onClick={askDelete}
+          >
+            <Icon name="trash" size={16} />
+          </button>
         )}
       </div>
+
+      {confirmDelete && item.status === 'done' && (
+        <Confirm
+          label="Freigabe löschen"
+          text={
+            isBundle
+              ? 'Freigabe löschen? Wer den Link hat, kommt danach nicht mehr an die Dateien.'
+              : 'Freigabe löschen? Wer den Link hat, kommt danach nicht mehr an die Datei.'
+          }
+          confirmLabel="Löschen"
+          onConfirm={() => {
+            setConfirmDelete(false)
+            onDelete(item)
+          }}
+          onCancel={cancelDelete}
+        />
+      )}
 
       {isBundle && (
         <ul className="bundle-list" aria-label="Dateien in dieser Freigabe">

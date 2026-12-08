@@ -2,6 +2,30 @@ import type { Share } from '../types'
 
 const CHUNK_SIZE = 1024 * 1024 // 1 MiB pro IPC-Runde
 
+/** Der Nutzer hat das Hochladen abgebrochen; keine Fehlermeldung zeigen. */
+export class UploadCancelled extends Error {
+  constructor() {
+    super('Hochladen abgebrochen')
+    this.name = 'UploadCancelled'
+  }
+}
+
+export const isCancelled = (err: unknown): boolean => err instanceof UploadCancelled
+
+function check(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw new UploadCancelled()
+}
+
+/**
+ * Kam der Abbruch, während der Main-Prozess schon fertig gemacht hat (Virenscan), gibt
+ * es die Freigabe bereits. Sie wird wieder gelöscht, damit kein Link ohne Karte bleibt.
+ */
+async function dropIfCancelled(share: Share, signal: AbortSignal | undefined): Promise<Share> {
+  if (!signal?.aborted) return share
+  await window.foldwing.deleteShare(share.id).catch(() => undefined)
+  throw new UploadCancelled()
+}
+
 /**
  * Lädt eine Datei gestreamt in den eingebetteten Server (über den Main-Prozess).
  * Die Datei wird in Blöcken gelesen und übergeben, damit auch sehr große Dateien
@@ -9,7 +33,8 @@ const CHUNK_SIZE = 1024 * 1024 // 1 MiB pro IPC-Runde
  */
 export async function uploadShare(
   file: File,
-  onProgress: (progress: number) => void
+  onProgress: (progress: number) => void,
+  signal?: AbortSignal
 ): Promise<Share> {
   const mime = file.type || 'application/octet-stream'
   const id = await window.foldwing.shareBegin(file.name, mime)
@@ -17,6 +42,7 @@ export async function uploadShare(
   try {
     let offset = 0
     while (offset < file.size) {
+      check(signal)
       const slice = file.slice(offset, offset + CHUNK_SIZE)
       const buf = await slice.arrayBuffer()
       const res = await window.foldwing.shareChunk(id, buf)
@@ -25,10 +51,12 @@ export async function uploadShare(
       onProgress(file.size === 0 ? 1 : offset / file.size)
     }
 
+    check(signal)
     const done = await window.foldwing.shareEnd(id)
     if (!done.ok) throw new Error(done.error ?? 'Das Teilen hat nicht geklappt. Versuch es noch einmal.')
-    return done.share
+    return await dropIfCancelled(done.share, signal)
   } catch (err) {
+    // Aufräumen nach einem Fehler, den der Aufrufer meldet; nach shareEnd ist das ein No-op.
     await window.foldwing.shareAbort(id).catch(() => {})
     throw err
   }
@@ -41,7 +69,8 @@ export async function uploadShare(
  */
 export async function uploadBundle(
   files: File[],
-  onProgress: (progress: number) => void
+  onProgress: (progress: number) => void,
+  signal?: AbortSignal
 ): Promise<Share> {
   const total = files.reduce((sum, f) => sum + f.size, 0)
   const { id, uploads } = await window.foldwing.bundleBegin(
@@ -57,6 +86,7 @@ export async function uploadBundle(
       const uploadId = uploads[i].uploadId
       let offset = 0
       while (offset < file.size) {
+        check(signal)
         const slice = file.slice(offset, offset + CHUNK_SIZE)
         const buf = await slice.arrayBuffer()
         const res = await window.foldwing.shareChunk(uploadId, buf)
@@ -67,10 +97,12 @@ export async function uploadBundle(
       }
     }
 
+    check(signal)
     const done = await window.foldwing.bundleEnd(id)
     if (!done.ok) throw new Error(done.error ?? 'Das Teilen hat nicht geklappt. Versuch es noch einmal.')
+    const share = await dropIfCancelled(done.share, signal)
     onProgress(1)
-    return done.share
+    return share
   } catch (err) {
     await window.foldwing.bundleAbort(id).catch(() => {})
     throw err

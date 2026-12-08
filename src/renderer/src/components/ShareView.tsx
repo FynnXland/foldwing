@@ -12,6 +12,7 @@ interface Props {
   linkStatus: LinkStatus | null
   onUpload: (files: FileList | File[]) => void
   onDelete: (item: ShareItem) => void
+  onCancel: (item: ShareItem) => void
   onSetExpiry: (item: ShareItem, expiresAt: number | null) => void
   onOpenSettings: () => void
 }
@@ -40,6 +41,7 @@ export function ShareView({
   linkStatus,
   onUpload,
   onDelete,
+  onCancel,
   onSetExpiry,
   onOpenSettings
 }: Props): JSX.Element {
@@ -171,6 +173,7 @@ export function ShareView({
                   now={now}
                   showPreview={showPreviews}
                   onDelete={onDelete}
+                  onCancel={onCancel}
                   onSetExpiry={onSetExpiry}
                 />
               ))}
